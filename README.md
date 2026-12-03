@@ -22,13 +22,13 @@
 |---|---|
 | Analyse d'un dossier : tailles, nombre de fichiers, types, éléments inaccessibles signalés | ✅ disponible |
 | Exploration de l'espace, dossier par dossier | ✅ disponible |
-| **Dossiers et fichiers à nettoyer** : caches, `node_modules`, `.venv`, `__pycache__`, `__MACOSX`, `.DS_Store`, `Thumbs.db`… (45 règles), avec un pourcentage de confiance expliqué | ✅ disponible |
+| **Dossiers et fichiers à nettoyer** : caches, `node_modules`, `.venv`, `__pycache__`, `__MACOSX`, `.DS_Store`, `Thumbs.db`, bibliothèques web recopiées (jQuery, Bootstrap…)… (45 règles), avec un pourcentage de confiance expliqué | ✅ disponible |
 | **Doublons exacts** (empreinte SHA-256), copie à garder suggérée, copies dans les logiciels, jeux et dépôts git protégées | ✅ disponible |
 | **Petits fichiers en double** et fichiers vides (« micro-nettoyage ») | ✅ disponible |
 | Recherche : nom, extension, motif, regex, taille, type | ✅ disponible |
 | Commandes de nettoyage prêtes à copier (corbeille, suppression, archive), **vérifiées deux fois** avant d'être affichées | ✅ disponible |
 | Explorateur, panier et **galerie d'images** | ✅ disponible |
-| **Ranger** un dossier par catégories, avec aperçu, script de rangement et script d'annulation | ✅ disponible |
+| **Ranger** un dossier par catégories, avec aperçu, script de rangement et script d'annulation ; photos et vidéos classées par **date de prise de vue** (par année, ou par mois) | ✅ disponible |
 | **Projets et logiciels** : inventaire, vieux projets, dépendances recréables | ✅ disponible |
 | Exports JSON et CSV | ✅ disponible |
 | **Archive vérifiée** d'un dossier avant nettoyage (`.tar.gz`), relue et comparée fichier par fichier | ✅ disponible |
@@ -78,7 +78,7 @@ En résumé ; chaque étape a son chapitre dans le [guide](docs/guide/README.md)
 2. **Analyse** : la progression s'affiche, et tu peux annuler.
 3. **Bilan** : ce qui peut être nettoyé sans risque, les doublons, où va la place, et une recherche.
 4. **Explorer** : « 📂 Explorer les fichiers » se parcourt comme un gestionnaire de fichiers. Un dossier de photos s'affiche aussi en **🖼️ galerie**, et la fiche d'une image la montre. Chaque élément porte ses repères (🧹 à nettoyer, 📑 en double, 🛡 protégé), et ⓘ ouvre sa fiche. Coche ce que tu veux dans n'importe quels dossiers : tout va dans le **🧺 panier**, qui prépare la commande.
-5. **Ranger** : « 🗂 Ranger ce dossier » (dans l'explorateur) propose un rangement par catégories (Photos/2019, Documents, Projets…), avec un aperçu du résultat. Tu choisis les catégories à ranger, par exemple « seulement le développement et les logiciels ». Tu télécharges le script qui fait le rangement, et celui qui l'annule. Rien n'est écrasé, et un fichier modifié depuis l'analyse est laissé en place.
+5. **Ranger** : « 🗂 Ranger ce dossier » (dans l'explorateur) propose un rangement par catégories (Photos/2019, Documents, Graphismes, Projets…), avec un aperçu du résultat. « 📷 Lire les dates de prise de vue » classe les photos et les vidéos par la date où elles ont été prises, et pas seulement par leur nom ; la case « Photos et vidéos aussi par mois » ajoute un dossier par mois (Photos/2023/2023-07). Tu choisis les catégories à ranger, par exemple « seulement le développement et les logiciels ». Tu télécharges le script qui fait le rangement, et celui qui l'annule. Rien n'est écrasé, et un fichier modifié depuis l'analyse est laissé en place.
 6. **Projets et logiciels** : la tuile « 📦 Projets et logiciels » du bilan liste les projets informatiques (JavaScript, Python, Rust, .NET, dépôts git…), les jeux et les logiciels, avec leur taille et la date de leur dernière modification réelle. Les dépendances réinstallées n'en tiennent pas compte. Trie par ancienneté pour retrouver les vieux projets. Leurs dossiers recréables (`node_modules`, environnements Python, compilations) sont proposés, et les sûrs sont déjà cochés.
 7. **Photos ressemblantes** : « 🖼️ Photos ressemblantes » (tuile Doublons du bilan) fait calculer par ton navigateur une signature de chaque image, puis regroupe la même photo en plusieurs versions et les photos d'une rafale. On garde la meilleure version (la plus grande résolution), ou celle que tu choisis.
 8. **Archiver si besoin** : « 🗜 Archiver » crée une copie compressée et vérifiée du dossier. Tu la retrouves dans « 🗜 Mes archives ».
