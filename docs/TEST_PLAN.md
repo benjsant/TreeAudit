@@ -112,7 +112,7 @@ Hors de la suite, avec Playwright dans un conteneur (voir son `README.md`) : tou
 - Conteneur : disque non monté, monté en écriture, ou devenu disque système : refusé. Racine non montée : `not_mounted`, masquée à l'accueil.
 - Web : liste des disques avec leur occupation, liste des disques non proposés, nom piégé, analyse d'un disque, conseil d'activation quand l'option est désactivée.
 - Réel : détection par Docker (`/mnt/Data` refusé), disque forgé refusé dans le conteneur, mode « un dossier » inchangé.
-- Disque arraché, simulé (`test_disk_removed.py`) : après quelques appels, chaque lecture échoue avec `EIO`, comme sur un disque USB retiré. Arraché pendant l'analyse : `incomplete`, ce qui a été lu est gardé, erreurs `EIO` listées. Arraché avant le premier listage : `incomplete`, rien de lu. Même les dossiers déjà ouverts illisibles : `failed`, avec le message. Arraché pendant les doublons : `incomplete`, aucun fichier illisible dans un groupe.
+- Disque arraché, simulé (`test_disk_removed.py`) : après quelques appels, chaque lecture échoue avec `EIO`, comme sur un disque USB retiré. Arraché pendant l'analyse : `incomplete`, ce qui a été lu est gardé, erreurs `EIO` listées. Arraché avant le premier listage : `incomplete`, rien de lu. Même les dossiers déjà ouverts illisibles : `failed`, avec le message. Arraché pendant les doublons, le disque disparu de `/sys` : `failed`, « dossier indisponible », aucune erreur notée (D-074) ; disque mourant mais présent (chaque lecture en `EIO`) : `incomplete`, aucun fichier illisible dans un groupe.
 - Réel (2026-10-29) : un disque dur USB 2,5 pouces, ext4, monté sous `/mnt`, est détecté et proposé par `./treeaudit disks` ; une analyse de 24 000 éléments et une recherche de doublons s'y terminent.
 
 ### Essai réel avec un disque USB (mainteneur)
@@ -159,6 +159,8 @@ Une clé USB dédiée, sans rien à garder : elle est formatée plusieurs fois.
 | Refusés par le système de fichiers | 19 (liens, tube, noms Windows, casse, octets invalides) | 13 (noms Windows, octets invalides) | 1 (nom de plus de 255 octets) |
 
 Sur btrfs, la clé retirée reste montée sans disque (« missing disk ») : TreeAudit ne la propose plus. Le retrait pendant l'analyse elle-même n'a pas pu être fait à la main : 20 000 fichiers sont analysés en moins de 2 s.
+
+Ces retraits datent d'avant D-074 (rc.4) : la recherche finit maintenant en « échec : dossier indisponible » quand le disque a quitté `/sys` (essayé en machine virtuelle sur ext4, 2026-12-17). Sur btrfs (numéro de disque anonyme) et NTFS par ntfs-3g (FUSE), seule la vérification par le chemin s'applique : à refaire avec une vraie clé.
 
 ## Ranger (D-041)
 - Plan : album gardé en entier, projet et installation Steam jamais découpés, fichiers en vrac par type et année, collisions renommées « (2) », éléments cachés, liens et dossiers vides laissés en place.
