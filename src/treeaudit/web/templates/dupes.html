@@ -12,6 +12,7 @@
 {% if run.status != "complete" or errors %}
 <div class="notice warn" role="alert">
   <p>{% if run.errors %}La recherche n'a pas pu lire {{ run.errors | number }} fichier(s){% else %}La recherche s'est arrêtée avant la fin{% endif %} : il peut manquer des doublons.</p>
+  {% if gone %}<p>Cause : {{ gone }}. Rebranche le disque, puis relance la recherche.</p>{% endif %}
   {% if errors %}
   <details class="unread"><summary>Voir lesquels et pourquoi</summary>
     <ul class="plain">{% for e in errors %}<li>{{ full_path(prefix, e.rel_path_display) }} — <span title="{{ e.operation }} : {{ e.message }}">{{ e | reason }}</span></li>{% endfor %}</ul>

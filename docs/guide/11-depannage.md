@@ -8,7 +8,7 @@
 
 ## J'ai débranché le disque pendant une analyse
 
-L'analyse finit « incomplète » ou « échouée », jamais « terminée » : ce qui a été lu avant reste consultable, mais les chiffres sont des minimums. Rebranche le disque, **relance TreeAudit** (`Ctrl+C`, puis `./treeaudit`) avant de refaire l'analyse : avec Docker, TreeAudit garde sinon l'ancien accès au disque, devenu illisible.
+L'analyse finit « incomplète » ou « échouée », jamais « terminée » : ce qui a été lu avant reste consultable, mais les chiffres sont des minimums. Une recherche de doublons ou une lecture des dates de prise de vue s'arrête aussitôt, en « échec : dossier indisponible » ; les dates déjà lues sont gardées. Rebranche le disque, **relance TreeAudit** (`Ctrl+C`, puis `./treeaudit`) avant de refaire l'analyse : avec Docker, TreeAudit garde sinon l'ancien accès au disque, devenu illisible.
 
 ## L'analyse est « incomplète »
 

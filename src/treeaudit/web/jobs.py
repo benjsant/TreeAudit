@@ -33,6 +33,7 @@ from treeaudit.core.errors import TreeAuditError
 from treeaudit.core.sizes import human_size
 from treeaudit.db import scans as scans_db
 from treeaudit.db.connection import connect
+from treeaudit.duplicates.reader import GONE_MESSAGE
 from treeaudit.duplicates.runner import DupOptions, DupOutcome, DupProgress, execute_duplicates
 from treeaudit.photos.runner import DatesOutcome, DatesProgress, execute_photo_dates
 from treeaudit.roots.mountinfo import MountTable
@@ -171,6 +172,11 @@ class Job:
             data["result_url"] = self.outcome.result_url + str(self.id)
         if isinstance(self.outcome, DatesOutcome):
             data["result_url"] = self.outcome.result_url
+        if isinstance(self.outcome, DupOutcome | DatesOutcome) and self.outcome.failure:
+            # Only the message written for the user; an internal error (its
+            # text may hold a path) stays in the log.
+            known = self.outcome.failure == GONE_MESSAGE
+            data["failure"] = GONE_MESSAGE if known else "erreur interne, voir le journal"
         return data
 
 

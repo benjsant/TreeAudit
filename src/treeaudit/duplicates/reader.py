@@ -33,6 +33,29 @@ class FileChangedError(Exception):
     """The file differs from the index (replaced, modified or not a regular file)."""
 
 
+class RootGoneError(TreeAuditError):
+    """The root cannot be reached any more (a disk unplugged, the folder
+    removed or replaced) while files were being read: no file of it can be read
+    now, not only the one that failed (D-074)."""
+
+
+GONE_ERRNOS = frozenset(
+    {
+        errno_codes.EIO,
+        errno_codes.ENODEV,
+        errno_codes.ENXIO,
+        errno_codes.ENOENT,
+        errno_codes.ESTALE,
+        errno_codes.ENOTCONN,
+        errno_codes.ESHUTDOWN,
+    }
+)
+"""Errors a file of a vanished disk gives. After one of them the root is looked
+at again; a refused permission (EACCES) is only ever the file's own problem."""
+GONE_MESSAGE = "dossier indisponible : disque débranché, ou dossier déplacé ou remplacé"
+"""Why a reading stopped when the root went away, shown as is to the user."""
+
+
 @dataclass(frozen=True, slots=True)
 class Expected:
     """Identity of a file as recorded by the scan."""
@@ -115,6 +138,33 @@ class TreeReader:
             fd = _open(component, DIR_FLAGS, self._stack[-1][1])
             self._stack.append((component, fd))
         return self._stack[-1][1]
+
+    def root_available(self) -> bool:
+        """Whether the root can still be opened (without following a symlink),
+        is still the scanned directory and can still be listed. Asked only
+        after a failure: a disk unplugged answers EIO or is not mounted there
+        any more."""
+        try:
+            fd = _open(self.root_path, DIR_FLAGS, None)
+        except OSError:
+            return False
+        try:
+            st = os.fstat(fd)
+            if (st.st_dev, st.st_ino) != self.expected_root:
+                return False
+            with os.scandir(fd) as entries:  # one entry is enough to know
+                next(entries, None)
+        except OSError:
+            return False
+        finally:
+            os.close(fd)
+        return True
+
+    def check_root_after(self, exc: OSError) -> None:
+        """Raise RootGoneError if ``exc`` can come from a vanished disk and the
+        root is indeed gone; otherwise the failure is the file's own."""
+        if exc.errno in GONE_ERRNOS and not self.root_available():
+            raise RootGoneError(GONE_MESSAGE) from exc
 
     def open_file(self, rel_path: bytes, expected: Expected) -> int:
         """Open a regular file of the root for reading; the caller closes it.

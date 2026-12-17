@@ -39,7 +39,8 @@ En haut de l'aperçu, la ligne **« 📷 Dates de prise de vue des photos et vid
 - Formats lus : JPEG, HEIC/HEIF (iPhone), AVIF, TIFF et les fichiers bruts des appareils (DNG, NEF, CR2, ARW, ORF, RW2, PEF…), PNG et WebP ; pour les vidéos, MP4, MOV (iPhone, appareils photo), M4V et 3GP. Une vidéo est datée par l'heure d'enregistrement de son film, convertie à l'heure de ton ordinateur. Les autres vidéos (MKV, AVI…) gardent la date de leur nom ou de modification.
 - Seules les photos du dossier affiché et de ses sous-dossiers sont lues. Une date lue est gardée : elle sert aux autres dossiers de l'analyse et aux analyses suivantes, tant que le fichier ne change pas. Après une nouvelle analyse, la ligne dit combien de dates sont **déjà lues** : le bouton les reprend en quelques secondes, sans rouvrir les fichiers.
 - Beaucoup de photos n'ont pas de date : captures d'écran, images enregistrées depuis le web ou une messagerie qui efface les métadonnées. Elles gardent la date de leur nom ou de modification.
-- Une photo **qui n'a pas pu être lue** (droits, disque débranché, fichier modifié depuis l'analyse) est comptée à part et redemandée la fois suivante.
+- Une photo **qui n'a pas pu être lue** (droits, fichier abîmé ou modifié depuis l'analyse) est comptée à part et redemandée la fois suivante.
+- **Disque débranché pendant la lecture** : elle s'arrête aussitôt (« échec : dossier indisponible »), sans marquer les photos restantes. Rebranche le disque (avec Docker, relance aussi TreeAudit), puis clique de nouveau sur le bouton : ce qui est lu est gardé.
 - Tu peux annuler la lecture : ce qui est déjà lu est gardé.
 
 ## Que ranger ?

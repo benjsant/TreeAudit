@@ -85,6 +85,11 @@
 - Comptes (`test_web.py`) : dates connues d'une analyse précédente annoncées sans rien écrire, puis reprises sans rouvrir les photos.
 - Essai réel (2026-11-27, dossier de test du mainteneur, comptes seulement) : voir D-071, étape 4 ; parcours `photo_dates.cjs` dans Chromium.
 
+## Disque débranché pendant une lecture (D-074)
+- Lecture des dates (`test_photo_dates.py`) et recherche de doublons (`test_duplicates.py`) : racine déplacée en pleine lecture puis EIO → « échec : dossier indisponible », aucune photo notée illisible, aucune erreur par fichier, tout repris une fois la racine revenue ; EIO sur un fichier d'un disque présent → ce fichier seul, la lecture continue.
+- Lecteur (`test_duplicates.py`) : racine remplacée par un lien vers elle-même ou par un autre dossier → indisponible ; droit refusé → jamais regardé.
+- Web (`test_web.py`) : la page d'une recherche échouée donne la cause écrite pour l'utilisateur, jamais une erreur interne ; l'état de la tâche aussi ; la page de suivi reste sur l'échec.
+
 ## Vérifications dans un vrai navigateur (`tools/browser_checks/`)
 Hors de la suite, avec Playwright dans un conteneur (voir son `README.md`) : tour de toutes les pages (ordinateur en thème clair, téléphone en thème sombre : erreurs de la console, débordement horizontal, requêtes vers l'extérieur), parcours jusqu'aux photos ressemblantes, calcul des signatures avec arrêt et reprise, refus d'un navigateur qui brouille les images, page des groupes, Ranger « seulement le développement ». Dernier passage : 2026-11-25, Chromium et Firefox, 77 pages et 70 téléchargements sans erreur.
 

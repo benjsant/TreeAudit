@@ -22,9 +22,12 @@ from treeaudit.archive import destination
 from treeaudit.core.config import AppConfig, RootConfig
 from treeaudit.db import images as images_db
 from treeaudit.db.connection import connect, database_path
+from treeaudit.duplicates.reader import GONE_MESSAGE
+from treeaudit.duplicates.runner import DupOutcome, DupProgress
 from treeaudit.roots.mountinfo import MountTable
 from treeaudit.roots.registry import evaluate_roots
 from treeaudit.roots.validation import RejectReason
+from treeaudit.scanner.models import ScanStatus
 from treeaudit.web import explorer, pages
 from treeaudit.web import jobs as jobs_module
 from treeaudit.web.app import create_app
@@ -324,6 +327,8 @@ def test_every_started_job_is_followed_to_its_result(client: TestClient) -> None
     assert 'location.assign("/jobs/current")' not in script
     assert script.count("followJob(") == 6  # the helper and its 5 callers
     assert "job.id === followed" in script
+    # A search or a reading that broke (D-074) stays on screen with its cause.
+    assert 'job.status === "failed"' in script and "!problem &&" in script
 
 
 def test_the_script_writes_decimals_with_a_comma(client: TestClient) -> None:
@@ -392,6 +397,42 @@ def test_duplicates_page_and_command(client: TestClient, scanned: int) -> None:
     assert client.post(url, json={"groups": [1], "keep": {"1": 9}}, headers=CSRF).status_code == 422
     archive = client.post(url, json={"groups": [1], "action": "archive"}, headers=CSRF)
     assert archive.status_code == 422  # archiving duplicates makes no sense
+
+
+def test_a_search_stopped_by_an_unplugged_disk_says_why(
+    client: TestClient, scanned: int, tmp_path: Path
+) -> None:
+    """D-074: the page of the search and the job page give the cause, and only
+    the one written for the user (an internal error may hold a path)."""
+    run_id = run_job(client, f"/api/scans/{scanned}/dupes", {"micro": False})["run_id"]
+    conn = sqlite3.connect(database_path(str(tmp_path / "data")))
+    try:
+        for failure, shown in ((GONE_MESSAGE, True), ("OSError: /hôte/secret", False)):
+            with conn:
+                conn.execute(
+                    "UPDATE dup_run SET status = 'failed', failure = ? WHERE id = ?",
+                    (failure, run_id),
+                )
+            page = client.get(f"/dupes/{run_id}").text
+            assert ("Cause : dossier indisponible" in page) is shown
+            assert "secret" not in page
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize(
+    ("failure", "shown"),
+    [(GONE_MESSAGE, GONE_MESSAGE), ("OSError: /hôte/secret", "erreur interne, voir le journal")],
+)
+def test_the_job_snapshot_gives_only_a_failure_written_for_the_user(
+    failure: str, shown: str
+) -> None:
+    job = jobs_module.Job(id=1, kind=jobs_module.JobKind.DUPES, label="doublons")
+    job.progress = DupProgress()
+    job.outcome = DupOutcome(4, ScanStatus.FAILED, 10, 1, 4096, 0, failure)
+    job.finished_at = job.started_at
+    snapshot = job.snapshot()
+    assert (snapshot["status"], snapshot["failure"]) == ("failed", shown)
 
 
 # --- search -------------------------------------------------------------------------------------

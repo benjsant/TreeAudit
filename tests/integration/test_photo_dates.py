@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import errno
 import os
 import sqlite3
 import struct
@@ -16,6 +17,7 @@ import pytest
 from treeaudit.core.config import RootConfig
 from treeaudit.db import photos as photos_db
 from treeaudit.db.connection import connect_memory
+from treeaudit.duplicates.reader import GONE_MESSAGE
 from treeaudit.photos import exif, runner
 from treeaudit.photos.runner import DatesOutcome, PhotoDatesError, run_photo_dates
 from treeaudit.roots.mountinfo import MountTable
@@ -432,3 +434,55 @@ def test_a_video_is_dated_by_its_recording_time(tree: Tree) -> None:
     assert (outcome.total, outcome.dated) == (8, 4)
     assert tree.dates()["Voyage/clip.mp4"] == recorded.astimezone().replace(tzinfo=None)
     assert "Voyage/vieux.mov" not in tree.dates()  # creation time unset
+
+
+def test_a_disk_unplugged_stops_the_reading(
+    tree: Tree, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The disk goes away after the first photo (D-074): the reading fails at
+    once, keeps the date it read, and marks none of the others unreadable."""
+    real = exif.taken_at
+    calls = 0
+
+    def taken_at(read: Callable[[int, int], bytes], size: int) -> datetime | None:
+        nonlocal calls
+        calls += 1
+        if calls == 2:  # what an unplugged disk does: the folder is gone, EIO
+            tree.root.rename(tmp_path / "débranché")
+            raise OSError(errno.EIO, "Input/output error")
+        return real(read, size)
+
+    monkeypatch.setattr(exif, "taken_at", taken_at)
+    outcome = tree.read()
+    assert outcome.status is ScanStatus.FAILED
+    assert outcome.failure == GONE_MESSAGE
+    assert (outcome.read, outcome.errors) == (1, 0)
+    assert tree.failures() == {}
+    assert len(tree.pending().todo) == 5  # all asked again next time
+    # Plugged in again: the reading finishes.
+    (tmp_path / "débranché").rename(tree.root)
+    monkeypatch.setattr(exif, "taken_at", real)
+    assert tree.read().status is ScanStatus.COMPLETE
+    assert len(tree.dates()) == 3
+
+
+def test_an_input_output_error_on_a_present_disk_is_the_file_s_own(
+    tree: Tree, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """EIO with the folder still there (a bad sector): that photo is
+    unreadable, the reading goes on."""
+    real = exif.taken_at
+    calls = 0
+
+    def taken_at(read: Callable[[int, int], bytes], size: int) -> datetime | None:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise OSError(errno.EIO, "Input/output error")
+        return real(read, size)
+
+    monkeypatch.setattr(exif, "taken_at", taken_at)
+    outcome = tree.read()
+    assert outcome.status is ScanStatus.INCOMPLETE
+    assert (outcome.read, outcome.errors) == (6, 1)
+    assert list(tree.failures().values()) == ["unreadable"]

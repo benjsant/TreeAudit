@@ -35,6 +35,7 @@ from treeaudit.db import dupes as dupes_db
 from treeaudit.db import photos as photos_db
 from treeaudit.db import scans as scans_db
 from treeaudit.duplicates.groups import load_groups
+from treeaudit.duplicates.reader import GONE_MESSAGE
 from treeaudit.filters.search import Sort, search
 from treeaudit.filters.spec import FilterError, compile_filter, describe
 from treeaudit.organize import plan as organize_plan
@@ -827,6 +828,8 @@ def dupes_page(
         removable=sum(len(g.removable) for g in report.groups),
         recoverable=sum(g.recoverable for g in report.groups),
         errors=dupes_db.list_errors(conn, run_id, limit=50),
+        # A search stopped by a disk unplugged (D-074); never an internal message.
+        gone=GONE_MESSAGE if run["failure"] == GONE_MESSAGE else None,
     )
 
 

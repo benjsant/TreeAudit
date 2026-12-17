@@ -12,7 +12,8 @@ on the disk (rotating disks pay 10-15 ms per seek):
 
 Every file is opened through TreeReader (no symlink is ever followed) and must
 still match the index before and after being read; otherwise it is reported and
-left out of the groups. The run ends complete, incomplete, cancelled or failed.
+left out of the groups. The run ends complete, incomplete, cancelled or failed:
+a disk unplugged fails it at once, as "dossier indisponible" (D-074).
 """
 
 from __future__ import annotations
@@ -44,6 +45,7 @@ from treeaudit.duplicates.placement import physical_offset, read_order_key
 from treeaudit.duplicates.reader import (
     Expected,
     FileChangedError,
+    RootGoneError,
     TreeReader,
     check_unchanged,
 )
@@ -173,6 +175,9 @@ class _Analysis:
             raise CancelledError
 
     def _error(self, candidate: dupes.Candidate, operation: str, exc: BaseException) -> None:
+        if isinstance(exc, OSError):
+            # A disk unplugged stops the search (D-074): its files are not errors.
+            self.reader.check_root_after(exc)
         errno = exc.errno if isinstance(exc, OSError) else None
         message = (exc.strerror or type(exc).__name__) if isinstance(exc, OSError) else str(exc)
         self.errors.append(
@@ -436,6 +441,10 @@ def run_duplicates(
         if status is ScanStatus.COMPLETE and analysis.errors:
             status = ScanStatus.INCOMPLETE
         dupes.save_results(conn, run_id, analysis.hash_rows(candidates), analysis.errors)
+    except RootGoneError as exc:
+        logger.warning("duplicate analysis %d: the folder is not available any more", run_id)
+        status = ScanStatus.FAILED
+        failure = str(exc)
     except Exception as exc:
         logger.exception("duplicate analysis %d failed", run_id)
         status = ScanStatus.FAILED

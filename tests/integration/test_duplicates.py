@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import shlex
@@ -708,3 +709,78 @@ def test_known_digests_lookup_starts_from_the_inode_index() -> None:
         memory.close()
     assert plan[0].startswith("SEARCH e USING INDEX entry_by_identity")
     assert not any(step.startswith("SCAN h") for step in plan), plan
+
+
+def test_a_disk_unplugged_stops_the_search(
+    root: Path, harness: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The disk goes away while files are read (D-074): the search fails at
+    once as "dossier indisponible", without an error for every file left."""
+    content = os.urandom(8 * KIB)
+    for name in ("a", "b", "c", "d"):
+        touch(root / name, content)
+    harness.scan()
+    real = runner.head_digest
+    calls = 0
+
+    def head_digest(*args: object, **kwargs: object) -> object:
+        nonlocal calls
+        calls += 1
+        if calls == 2:  # what an unplugged disk does: the folder is gone, EIO
+            root.rename(tmp_path / "débranché")
+            raise OSError(errno.EIO, "Input/output error")
+        return real(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(runner, "head_digest", head_digest)
+    outcome = harness.analyse()
+    assert outcome.status is ScanStatus.FAILED
+    assert outcome.failure == reader_module.GONE_MESSAGE
+    assert outcome.errors == 0
+    run = dupes_db.get_run(harness.conn, outcome.run_id)
+    assert run is not None and (run["status"], run["failure"]) == ("failed", outcome.failure)
+    # Plugged in again: the next search is complete.
+    (tmp_path / "débranché").rename(root)
+    monkeypatch.setattr(runner, "head_digest", real)
+    outcome, report = harness.groups()
+    assert outcome.status is ScanStatus.COMPLETE
+    assert paths(report) == [["a", "b", "c", "d"]]
+
+
+def test_an_input_output_error_on_a_present_disk_is_the_file_s_own(
+    root: Path, harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content = os.urandom(8 * KIB)
+    for name in ("a", "b", "c"):
+        touch(root / name, content)
+    real = runner.head_digest
+    calls = 0
+
+    def head_digest(*args: object, **kwargs: object) -> object:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise OSError(errno.EIO, "Input/output error")
+        return real(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(runner, "head_digest", head_digest)
+    outcome, report = harness.groups()
+    assert outcome.status is ScanStatus.INCOMPLETE
+    assert outcome.errors == 1
+    assert len(paths(report)) == 1 and len(paths(report)[0]) == 2
+
+
+def test_root_available_never_follows_a_symlink(root: Path, tmp_path: Path) -> None:
+    st = root.stat()
+    with reader_module.TreeReader(str(root), (st.st_dev, st.st_ino)) as reader:
+        assert reader.root_available()
+        root.rename(tmp_path / "moved")
+        root.symlink_to(tmp_path / "moved")  # the same folder, through a link
+        assert not reader.root_available()
+        root.unlink()
+        root.mkdir()  # another folder at the same place
+        assert not reader.root_available()
+        root.rmdir()
+        (tmp_path / "moved").rename(root)
+        assert reader.root_available()
+        # A refused permission is the file's own problem: the root is not looked at.
+        reader.check_root_after(PermissionError(errno.EACCES, "Permission denied"))

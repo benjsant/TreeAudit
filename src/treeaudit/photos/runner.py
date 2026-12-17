@@ -7,7 +7,9 @@ it is read) and at most exif.MAX_READ bytes of it are read. Hard links are read
 once. The files are read in the order of their position on the disk, asked
 first (rotating disks pay 10-15 ms per seek). What was read is stored as it
 goes, so a cancelled or interrupted reading keeps its work. The run ends
-complete, incomplete (some photos could not be read), cancelled or failed.
+complete, incomplete (some photos could not be read), cancelled or failed:
+a disk unplugged during the reading fails it at once, as "dossier
+indisponible", instead of marking every photo left unreadable (D-074).
 """
 
 from __future__ import annotations
@@ -27,7 +29,13 @@ from treeaudit.db import photos as photos_db
 from treeaudit.db import scans
 from treeaudit.db.connection import connect
 from treeaudit.duplicates.placement import physical_offset, read_order_key
-from treeaudit.duplicates.reader import Expected, FileChangedError, TreeReader, check_unchanged
+from treeaudit.duplicates.reader import (
+    Expected,
+    FileChangedError,
+    RootGoneError,
+    TreeReader,
+    check_unchanged,
+)
 from treeaudit.duplicates.runner import expected_root_of
 from treeaudit.photos import exif
 from treeaudit.roots.mountinfo import MountTable
@@ -131,7 +139,8 @@ class _Reading:
             return self.reader.open_file(photo.rel_path, _expected(photo))
         except FileChangedError:
             self._fail(photo, "changed")
-        except OSError:
+        except OSError as exc:
+            self.reader.check_root_after(exc)  # a disk unplugged stops the reading
             self._fail(photo, "unreadable")
         return None
 
@@ -172,7 +181,8 @@ class _Reading:
         except FileChangedError:
             self._fail(photo, "changed")
             return None
-        except OSError:
+        except OSError as exc:
+            self.reader.check_root_after(exc)
             self._fail(photo, "unreadable")
             return None
         finally:
@@ -253,9 +263,14 @@ def run_photo_dates(
                 status = ScanStatus.CANCELLED
             reading.flush()
     except Exception as exc:
-        logger.exception("reading the photo dates of scan %d failed", scan_id)
         status = ScanStatus.FAILED
-        failure = f"{type(exc).__name__}: {exc}"
+        if isinstance(exc, RootGoneError):
+            # The photos left are not marked unreadable: asked again next time.
+            logger.warning("photo dates of scan %d: the folder is not available any more", scan_id)
+            failure = str(exc)
+        else:
+            logger.exception("reading the photo dates of scan %d failed", scan_id)
+            failure = f"{type(exc).__name__}: {exc}"
         if reading is not None:
             try:
                 reading.flush()  # keep what was read before the failure

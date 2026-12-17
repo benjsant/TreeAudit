@@ -285,10 +285,14 @@ function setupJobMonitor() {
       setTimeout(refresh, 1000);
       return;
     }
-    field("state").textContent = job.error ? "échec" : "terminé";
+    // A search or a reading that broke (a disk unplugged: D-074) says why and
+    // stays on screen, like a job that could not start.
+    const broke = (job.kind === "dupes" || job.kind === "photo_dates") && job.status === "failed";
+    const problem = job.error || (broke ? job.failure || "la tâche s'est arrêtée" : null);
+    field("state").textContent = problem ? "échec" : "terminé";
     if (cancel) cancel.hidden = true;
-    if (job.error) {
-      field("error").textContent = job.error;
+    if (problem) {
+      field("error").textContent = problem;
       field("error").hidden = false;
     }
     if (job.kind === "archive") {
@@ -312,7 +316,7 @@ function setupJobMonitor() {
       link.href = target;
       link.hidden = false;
       // A finished job goes straight to its result; an error stays on screen.
-      if (!job.error && (wasRunning || job.id === followed)) {
+      if (!problem && (wasRunning || job.id === followed)) {
         // "Back" from the result then shows this page, not the result again.
         window.history.replaceState(null, "", "/jobs/current");
         window.location.assign(target);
