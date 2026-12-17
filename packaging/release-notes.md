@@ -1,6 +1,13 @@
 TreeAudit trie et explique le contenu de tes disques, **sans jamais rien supprimer ni modifier**. Il tourne sur ta machine, sans Internet.
 
-## Nouveau dans la 1.0.0-rc.3
+## Nouveau dans la 1.0.0-rc.4
+
+- **Disque débranché pendant une recherche de doublons ou la lecture des dates** : TreeAudit s'arrête aussitôt et le dit (« dossier indisponible »), au lieu de marquer chaque fichier restant comme illisible. Ce qui est déjà lu est gardé ; une fois le disque rebranché, la lecture reprend sans relire.
+- **Les tâches mènent à leur résultat** : une tâche très courte (dates déjà lues, petit dossier) ouvre son résultat d'elle-même ; une tâche qui échoue reste à l'écran avec sa cause.
+- **En ligne de commande**, `dupes` parle de « recherche de doublons R (analyse N) » : les deux numéros ne se confondent plus.
+- Essayée sur Linux Mint 22.3, avec un disque débranché à chaud en pleine lecture.
+
+## Déjà dans la 1.0.0-rc.3
 
 - **📷 Ranger date tes photos et vidéos par leur prise de vue** : un bouton lit la date écrite par l'appareil dans la photo (JPEG, HEIC d'iPhone, AVIF, TIFF, fichiers bruts des appareils, PNG, WebP) ou la vidéo (MP4, MOV, 3GP). Une copie ou une sauvegarde qui a changé toutes les dates ne mélange plus les années. Seul l'en-tête de chaque fichier est lu, en lecture seule ; une date déjà lue n'est pas relue.
 - **Par mois** : en plus de l'année, `Photos/2023/2023-07/`, si tu le demandes.
