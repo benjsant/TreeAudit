@@ -15,6 +15,7 @@ from __future__ import annotations
 import errno as errno_codes
 import os
 import stat
+import time
 from dataclasses import dataclass
 from types import TracebackType
 
@@ -52,8 +53,27 @@ GONE_ERRNOS = frozenset(
 )
 """Errors a file of a vanished disk gives. After one of them the root is looked
 at again; a refused permission (EACCES) is only ever the file's own problem."""
+DEVICE_ERRNOS = frozenset({errno_codes.EIO, errno_codes.ENODEV, errno_codes.ENXIO})
+"""Errors of the device itself. A disk unplugged gives them while it is still
+mounted, for a moment: its root still opens and lists from the kernel's cache.
+After one of them the root is looked at again for a short while."""
+GONE_WAIT = 0.25
+GONE_TRIES = 6
+"""Up to 1.25 s after a device error before taking it as the file's own (a bad
+sector): the time for the kernel to remove an unplugged disk."""
 GONE_MESSAGE = "dossier indisponible : disque débranché, ou dossier déplacé ou remplacé"
 """Why a reading stopped when the root went away, shown as is to the user."""
+
+
+def device_present(dev: int) -> bool:
+    """Whether the block device holding a file system is still there. The
+    kernel removes its entry as soon as a disk is unplugged, even while it is
+    still mounted. A file system without a block device of its own (btrfs,
+    FUSE, tmpfs: major 0) cannot be checked this way: True."""
+    major, minor = os.major(dev), os.minor(dev)
+    if major == 0:
+        return True
+    return os.path.exists(f"/sys/dev/block/{major}:{minor}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,7 +170,7 @@ class TreeReader:
             return False
         try:
             st = os.fstat(fd)
-            if (st.st_dev, st.st_ino) != self.expected_root:
+            if (st.st_dev, st.st_ino) != self.expected_root or not device_present(st.st_dev):
                 return False
             with os.scandir(fd) as entries:  # one entry is enough to know
                 next(entries, None)
@@ -162,9 +182,16 @@ class TreeReader:
 
     def check_root_after(self, exc: OSError) -> None:
         """Raise RootGoneError if ``exc`` can come from a vanished disk and the
-        root is indeed gone; otherwise the failure is the file's own."""
-        if exc.errno in GONE_ERRNOS and not self.root_available():
-            raise RootGoneError(GONE_MESSAGE) from exc
+        root is indeed gone; otherwise the failure is the file's own. After a
+        device error the root is looked at again for a moment (GONE_TRIES)."""
+        if exc.errno not in GONE_ERRNOS:
+            return
+        tries = GONE_TRIES if exc.errno in DEVICE_ERRNOS else 1
+        for attempt in range(tries):
+            if attempt:
+                time.sleep(GONE_WAIT)
+            if not self.root_available():
+                raise RootGoneError(GONE_MESSAGE) from exc
 
     def open_file(self, rel_path: bytes, expected: Expected) -> int:
         """Open a regular file of the root for reading; the caller closes it.

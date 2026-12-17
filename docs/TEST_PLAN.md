@@ -87,7 +87,8 @@
 
 ## Disque débranché pendant une lecture (D-074)
 - Lecture des dates (`test_photo_dates.py`) et recherche de doublons (`test_duplicates.py`) : racine déplacée en pleine lecture puis EIO → « échec : dossier indisponible », aucune photo notée illisible, aucune erreur par fichier, tout repris une fois la racine revenue ; EIO sur un fichier d'un disque présent → ce fichier seul, la lecture continue.
-- Lecteur (`test_duplicates.py`) : racine remplacée par un lien vers elle-même ou par un autre dossier → indisponible ; droit refusé → jamais regardé.
+- Lecteur (`test_duplicates.py`) : racine remplacée par un lien vers elle-même ou par un autre dossier, disque absent de `/sys` → indisponible ; erreur du périphérique (EIO, ENODEV) → racine regardée de nouveau, fichier absent → une fois, droit refusé → jamais.
+- Essai réel (2026-12-17, machine virtuelle Mint 22.3) : disque branché comme une clé USB puis débranché à chaud pendant la recherche de doublons et la lecture des dates ; voir D-074.
 - Web (`test_web.py`) : la page d'une recherche échouée donne la cause écrite pour l'utilisateur, jamais une erreur interne ; l'état de la tâche aussi ; la page de suivi reste sur l'échec.
 
 ## Vérifications dans un vrai navigateur (`tools/browser_checks/`)

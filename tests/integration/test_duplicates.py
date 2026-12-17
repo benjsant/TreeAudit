@@ -749,6 +749,7 @@ def test_a_disk_unplugged_stops_the_search(
 def test_an_input_output_error_on_a_present_disk_is_the_file_s_own(
     root: Path, harness: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(reader_module, "GONE_WAIT", 0)
     content = os.urandom(8 * KIB)
     for name in ("a", "b", "c"):
         touch(root / name, content)
@@ -784,3 +785,49 @@ def test_root_available_never_follows_a_symlink(root: Path, tmp_path: Path) -> N
         assert reader.root_available()
         # A refused permission is the file's own problem: the root is not looked at.
         reader.check_root_after(PermissionError(errno.EACCES, "Permission denied"))
+
+
+def test_a_disk_unplugged_but_still_mounted_is_gone(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Found by unplugging a disk in a VM: for a moment the root still opens
+    and lists from the kernel's cache, but its block device is gone."""
+    st = root.stat()
+    with reader_module.TreeReader(str(root), (st.st_dev, st.st_ino)) as reader:
+        assert reader.root_available()
+        monkeypatch.setattr(reader_module, "device_present", lambda dev: False)
+        assert not reader.root_available()
+
+
+def test_device_present() -> None:
+    assert reader_module.device_present(os.makedev(0, 42))  # no block device to look at
+    assert not reader_module.device_present(os.makedev(259, 987654))  # never there
+
+
+@pytest.mark.parametrize(
+    ("error", "looks"),
+    [(errno.EIO, 3), (errno.ENODEV, 3), (errno.ENOENT, 1), (errno.EACCES, 0)],
+)
+def test_after_a_device_error_the_root_is_looked_at_again(
+    root: Path, monkeypatch: pytest.MonkeyPatch, error: int, looks: int
+) -> None:
+    """A disk being removed: the root is still there twice, then gone. Only a
+    device error waits for it; a missing file is looked at once."""
+    monkeypatch.setattr(reader_module, "GONE_WAIT", 0)
+    answers = iter([True, True, False])
+    seen = 0
+
+    def root_available(self: object) -> bool:
+        nonlocal seen
+        seen += 1
+        return next(answers)
+
+    monkeypatch.setattr(reader_module.TreeReader, "root_available", root_available)
+    st = root.stat()
+    with reader_module.TreeReader(str(root), (st.st_dev, st.st_ino)) as reader:
+        if looks == 3:
+            with pytest.raises(reader_module.RootGoneError):
+                reader.check_root_after(OSError(error, os.strerror(error)))
+        else:
+            reader.check_root_after(OSError(error, os.strerror(error)))
+    assert seen == looks

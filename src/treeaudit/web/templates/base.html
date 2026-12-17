@@ -21,7 +21,7 @@
     </nav>
   </header>
   {% if running_job %}
-  <p class="notice info" role="status">
+  <p class="notice info" role="status" data-running-banner>
     ⏳ En cours : {{ running_job.label }} — <a href="/jobs/current">voir l'avancement</a>
   </p>
   {% endif %}

@@ -329,6 +329,8 @@ def test_every_started_job_is_followed_to_its_result(client: TestClient) -> None
     assert "job.id === followed" in script
     # A search or a reading that broke (D-074) stays on screen with its cause.
     assert 'job.status === "failed"' in script and "!problem &&" in script
+    # Its "en cours" banner, written at load, is hidden once the job ends.
+    assert "[data-running-banner]" in script
 
 
 def test_the_script_writes_decimals_with_a_comma(client: TestClient) -> None:

@@ -17,6 +17,7 @@ import pytest
 from treeaudit.core.config import RootConfig
 from treeaudit.db import photos as photos_db
 from treeaudit.db.connection import connect_memory
+from treeaudit.duplicates import reader as reader_module
 from treeaudit.duplicates.reader import GONE_MESSAGE
 from treeaudit.photos import exif, runner
 from treeaudit.photos.runner import DatesOutcome, PhotoDatesError, run_photo_dates
@@ -470,7 +471,8 @@ def test_an_input_output_error_on_a_present_disk_is_the_file_s_own(
     tree: Tree, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """EIO with the folder still there (a bad sector): that photo is
-    unreadable, the reading goes on."""
+    unreadable, the reading goes on (after looking at the root again)."""
+    monkeypatch.setattr(reader_module, "GONE_WAIT", 0)
     real = exif.taken_at
     calls = 0
 

@@ -291,6 +291,9 @@ function setupJobMonitor() {
     const problem = job.error || (broke ? job.failure || "la tâche s'est arrêtée" : null);
     field("state").textContent = problem ? "échec" : "terminé";
     if (cancel) cancel.hidden = true;
+    // The banner written when the page loaded no longer holds.
+    const banner = document.querySelector("[data-running-banner]");
+    if (banner) banner.hidden = true;
     if (problem) {
       field("error").textContent = problem;
       field("error").hidden = false;
