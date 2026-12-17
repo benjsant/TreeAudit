@@ -37,7 +37,7 @@ Dans le dossier du téléchargement, avec `SHA256SUMS` à côté :
 sha256sum -c SHA256SUMS
 ```
 
-La réponse doit être `TreeAudit-x86_64.AppImage: OK`.
+La réponse doit être `TreeAudit-x86_64.AppImage: OK`, ou `TreeAudit-x86_64.AppImage: Réussi` sur un système en français.
 
 ## Documentation
 

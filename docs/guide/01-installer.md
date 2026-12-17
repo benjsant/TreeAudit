@@ -50,7 +50,7 @@ Rien n'est installé sur ta machine en dehors de Docker : TreeAudit tourne dans 
 
 ## Avec l'AppImage
 
-**Sans rien installer** : télécharge `TreeAudit-x86_64.AppImage` sur la page [Releases](https://github.com/benjsant/TreeAudit/releases) du projet (ou copie-le depuis une clé USB, pour une machine sans Internet), puis rends-le exécutable une fois : clic droit → Propriétés → « Autoriser l'exécution », ou `chmod +x TreeAudit-x86_64.AppImage`. Le fichier peut rester n'importe où. Pour vérifier qu'il n'a pas été abîmé ou modifié : `sha256sum -c SHA256SUMS`, avec le fichier `SHA256SUMS` de la même page, doit répondre `OK`.
+**Sans rien installer** : télécharge `TreeAudit-x86_64.AppImage` sur la page [Releases](https://github.com/benjsant/TreeAudit/releases) du projet (ou copie-le depuis une clé USB, pour une machine sans Internet), puis rends-le exécutable une fois : clic droit → Propriétés → « Autoriser l'exécution », ou `chmod +x TreeAudit-x86_64.AppImage`. Le fichier peut rester n'importe où. Pour vérifier qu'il n'a pas été abîmé ou modifié : `sha256sum -c SHA256SUMS`, avec le fichier `SHA256SUMS` de la même page, doit répondre `OK` (`Réussi` sur un système en français).
 
 **Ou la construire toi-même**, dans Docker :
 
