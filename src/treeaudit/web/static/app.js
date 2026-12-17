@@ -59,13 +59,21 @@ function humanSize(bytes) {
 
 // --- starting jobs -------------------------------------------------------------------
 
+// The job page follows the job just started: once it ends, even before the
+// page saw it running, it goes to its result. Without that number (an old job
+// met again later), a finished job stays on screen.
+function followJob(started) {
+  const id = started?.job?.id;
+  const query = Number.isSafeInteger(id) ? `?suivre=${encodeURIComponent(id)}` : "";
+  window.location.assign(`/jobs/current${query}`);
+}
+
 function setupStartButtons() {
   for (const button of document.querySelectorAll("[data-start-scan]")) {
     button.addEventListener("click", async () => {
       button.disabled = true;
       try {
-        await post("/api/scans", { root_id: button.dataset.root, subpath: button.dataset.path });
-        window.location.assign("/jobs/current");
+        followJob(await post("/api/scans", { root_id: button.dataset.root, subpath: button.dataset.path }));
       } catch (error) {
         showError(button.closest(".actions, .choice"), error.message);
         button.disabled = false;
@@ -77,11 +85,11 @@ function setupStartButtons() {
       button.disabled = true;
       try {
         // The page's adjustments come back with the result (checked by the server).
-        await post(`/api/scans/${encodeURIComponent(button.dataset.scan)}/photo-dates`, {
+        const started = await post(`/api/scans/${encodeURIComponent(button.dataset.scan)}/photo-dates`, {
           dir: Number(button.dataset.dir),
           query: window.location.search.replace(/^\?/, ""),
         });
-        window.location.assign("/jobs/current");
+        followJob(started);
       } catch (error) {
         showError(button.closest(".actions, .choice"), error.message);
         button.disabled = false;
@@ -92,10 +100,10 @@ function setupStartButtons() {
     button.addEventListener("click", async () => {
       button.disabled = true;
       try {
-        await post(`/api/scans/${encodeURIComponent(button.dataset.scan)}/dupes`, {
+        const started = await post(`/api/scans/${encodeURIComponent(button.dataset.scan)}/dupes`, {
           micro: button.dataset.micro === "1",
         });
-        window.location.assign("/jobs/current");
+        followJob(started);
       } catch (error) {
         showError(button.closest(".actions, .choice"), error.message);
         button.disabled = false;
@@ -118,8 +126,7 @@ function setupArchiveButtons() {
         ? { root_id: button.dataset.root, subpath: button.dataset.path }
         : {};
       try {
-        await post(button.dataset.endpoint, body);
-        window.location.assign("/jobs/current");
+        followJob(await post(button.dataset.endpoint, body));
       } catch (error) {
         showError(button.closest(".actions, .choice"), error.message);
         button.disabled = false;
@@ -240,6 +247,7 @@ function setupJobMonitor() {
   });
 
   let wasRunning = false;
+  const followed = Number(new URLSearchParams(window.location.search).get("suivre"));
 
   async function refresh() {
     let data;
@@ -304,7 +312,11 @@ function setupJobMonitor() {
       link.href = target;
       link.hidden = false;
       // A finished job goes straight to its result; an error stays on screen.
-      if (!job.error && wasRunning) window.location.assign(target);
+      if (!job.error && (wasRunning || job.id === followed)) {
+        // "Back" from the result then shows this page, not the result again.
+        window.history.replaceState(null, "", "/jobs/current");
+        window.location.assign(target);
+      }
     }
   }
   refresh();
@@ -617,8 +629,7 @@ function setupForget() {
     const button = event.currentTarget;
     button.disabled = true;
     try {
-      await post("/api/index/compact", {});
-      window.location.assign("/jobs/current");
+      followJob(await post("/api/index/compact", {}));
     } catch (error) {
       showError(button.closest(".actions"), error.message);
       button.disabled = false;

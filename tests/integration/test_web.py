@@ -313,6 +313,17 @@ def test_job_page(client: TestClient, scanned: int) -> None:
     assert_safe_html(page.text)
     elapsed = re.search(r'data-field="elapsed">([^<]*)<', page.text)
     assert elapsed and re.fullmatch(r"\d+,\d", elapsed.group(1)), elapsed
+    # Opened by a start button, the page follows that job (number in the query).
+    assert client.get("/jobs/current?suivre=1").status_code == 200
+
+
+def test_every_started_job_is_followed_to_its_result(client: TestClient) -> None:
+    """A job that ends before the job page first asks still goes to its result:
+    every start button opens the page with the job's number."""
+    script = client.get("/static/app.js").text
+    assert 'location.assign("/jobs/current")' not in script
+    assert script.count("followJob(") == 6  # the helper and its 5 callers
+    assert "job.id === followed" in script
 
 
 def test_the_script_writes_decimals_with_a_comma(client: TestClient) -> None:
