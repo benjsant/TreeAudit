@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Analyse en cours{% endblock %}
 {% block content %}
-{% if job is none or job.kind != "archive" %}
+{% if job is none or job.kind == "scan" %}
 <p class="steps">1. Choisir le dossier › <strong>2. Analyse</strong> › 3. Bilan</p>
 {% endif %}
 {% if job is none %}
@@ -16,7 +16,7 @@
     <p class="error-text" data-field="error" role="alert" hidden></p>
     <div class="choice">
       <button type="button" class="button" data-cancel-job {% if not job.running %}hidden{% endif %}>Annuler</button>
-      <a class="button primary" data-field="result" href="/" hidden>Voir le bilan</a>
+      <a class="button primary" data-field="result" href="/" hidden>Voir le résultat</a>
     </div>
   </section>
   <section class="panel" data-archive-result aria-live="polite" hidden>

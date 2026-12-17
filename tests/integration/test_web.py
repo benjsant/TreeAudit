@@ -318,6 +318,11 @@ def test_job_page(client: TestClient, scanned: int) -> None:
     assert elapsed and re.fullmatch(r"\d+,\d", elapsed.group(1)), elapsed
     # Opened by a start button, the page follows that job (number in the query).
     assert client.get("/jobs/current?suivre=1").status_code == 200
+    # The button leads to any job's result, and the analysis steps are its own.
+    assert "Voir le résultat" in page.text and "3. Bilan" in page.text
+    run_job(client, f"/api/scans/{scanned}/dupes", {"micro": False})
+    page = client.get("/jobs/current")
+    assert "Voir le résultat" in page.text and "3. Bilan" not in page.text
 
 
 def test_every_started_job_is_followed_to_its_result(client: TestClient) -> None:

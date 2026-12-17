@@ -26,7 +26,7 @@ async function main() {
   step("dossier choisi");
   await page.locator("[data-start-scan]").click();
   // A finished analysis opens its summary by itself, once the page saw it
-  // running; one done before the first look shows "Voir le bilan" instead.
+  // running; one done before the first look shows "Voir le résultat" instead.
   const result = page.locator('[data-field="result"]');
   await Promise.race([
     page.waitForURL(/\/scans\/\d+$/, { timeout: 600000 }),
