@@ -212,8 +212,11 @@ def test_dupes_run_list_show(tmp_path: Path, capsys: pytest.CaptureFixture[str])
     base = ["--config", str(config)]
     assert main([*base, "scan", "run", "r"]) == EXIT_OK
     assert main([*base, "dupes", "run", "1"]) == EXIT_OK
-    assert "analyse 1 : complet" in capsys.readouterr().out
+    assert "recherche de doublons 1 (analyse 1) : complet" in capsys.readouterr().out
     assert main([*base, "dupes", "run", "1", "--micro"]) == EXIT_OK
+    # The search's own number, then the analysis it searched (found in a VM:
+    # "analyse 4" was printed for the 4th search of analysis 7).
+    assert "recherche de doublons 2 (analyse 1) : complet" in capsys.readouterr().out
     assert main([*base, "dupes", "list"]) == EXIT_OK
     listing = capsys.readouterr().out
     assert "micro" in listing and ">= 1024 o" in listing

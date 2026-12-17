@@ -106,7 +106,7 @@ TreeAudit vérifie d'abord l'espace libre, puis écrit l'archive sous un nom tem
 
 ### En ligne de commande (facultatif)
 
-Tout passe par `./treeaudit cli …`, qui valide et monte les disques comme le navigateur. Les numéros d'analyse viennent de `scan list` et `dupes list`.
+Tout passe par `./treeaudit cli …`, qui valide et monte les disques comme le navigateur. Les numéros d'analyse (N) viennent de `scan list`, ceux des recherches de doublons (R) de `dupes list`.
 
 | Commande | Effet |
 |---|---|

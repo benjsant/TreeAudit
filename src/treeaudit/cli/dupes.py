@@ -70,7 +70,10 @@ def dupes_run(args: argparse.Namespace) -> int:
         raise failure
     if outcome is None:  # pragma: no cover - the worker either returns or fails
         return EXIT_ERROR
-    print(f"analyse {outcome.run_id} : {STATUS_LABELS[outcome.status.value]}")
+    print(
+        f"recherche de doublons {outcome.run_id} (analyse {args.scan_id}) : "
+        f"{STATUS_LABELS[outcome.status.value]}"
+    )
     print(
         f"  {outcome.candidates} fichiers candidats, {outcome.files_hashed} lus, "
         f"{human_size(outcome.bytes_read)} lus, {outcome.errors} erreurs"
@@ -88,7 +91,7 @@ def dupes_list(args: argparse.Namespace) -> int:
     try:
         rows = dupes.list_runs(conn)
         if not rows:
-            print("Aucune analyse de doublons.")
+            print("Aucune recherche de doublons.")
         for row in rows:
             options = json.loads(row["options"])
             kind = "micro" if options.get("micro") else f">= {options.get('min_size')} o"
@@ -120,14 +123,14 @@ def dupes_show(args: argparse.Namespace) -> int:
     try:
         run = dupes.get_run(conn, args.run_id)
         if run is None:
-            print(f"erreur : analyse inconnue : {args.run_id}", file=sys.stderr)
+            print(f"erreur : recherche de doublons inconnue : {args.run_id}", file=sys.stderr)
             return EXIT_ERROR
         scan = scans.get_scan(conn, run["scan_id"])
         root = config.get_root(scan["root_id"]) if scan is not None else None
         root_display = root.shown_path if root is not None else (scan["root_path"] if scan else "")
         if run["status"] != "complete":
             print(
-                f"⚠ l'analyse {args.run_id} n'est pas complète ({run['status']}) : "
+                f"⚠ la recherche de doublons {args.run_id} n'est pas complète ({run['status']}) : "
                 "des doublons peuvent manquer."
             )
         report = load_groups(conn, args.run_id)

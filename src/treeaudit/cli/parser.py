@@ -176,8 +176,10 @@ def build_parser() -> argparse.ArgumentParser:
     dupes_run.add_argument(
         "--verify-bytes", action="store_true", help="confirmer chaque groupe octet par octet"
     )
-    dupes_commands.add_parser("list", help="lister les analyses de doublons")
-    dupes_show = dupes_commands.add_parser("show", help="afficher les groupes d'une analyse")
+    dupes_commands.add_parser("list", help="lister les recherches de doublons")
+    dupes_show = dupes_commands.add_parser(
+        "show", help="afficher les groupes d'une recherche de doublons"
+    )
     dupes_show.add_argument("run_id", type=int)
     dupes_show.add_argument("--limit", type=int, default=30, help="groupes affichés")
     dupes_show.add_argument("--copies", type=int, default=10, help="copies affichées par groupe")
