@@ -1,9 +1,12 @@
 TreeAudit trie et explique le contenu de tes disques, **sans jamais rien supprimer ni modifier**. Il tourne sur ta machine, sans Internet.
 
-## Nouveau dans la 1.0.0-rc.4
+## Nouveau dans la 1.0.0-rc.5
+
+La rc.4 n'a pas été publiée : ses nouveautés sont ici.
+
 
 - **Disque débranché pendant une recherche de doublons ou la lecture des dates** : TreeAudit s'arrête aussitôt et le dit (« dossier indisponible »), au lieu de marquer chaque fichier restant comme illisible. Ce qui est déjà lu est gardé ; une fois le disque rebranché, la lecture reprend sans relire.
-- **Les tâches mènent à leur résultat** : une tâche très courte (dates déjà lues, petit dossier) ouvre son résultat d'elle-même ; une tâche qui échoue reste à l'écran avec sa cause.
+- **Les tâches mènent à leur résultat** : une tâche très courte (dates déjà lues, petit dossier) ouvre son résultat d'elle-même ; une tâche qui échoue reste à l'écran avec sa cause. Son bouton s'appelle « Voir le résultat », qu'il mène au bilan d'une analyse, aux doublons ou à Ranger.
 - **En ligne de commande**, `dupes` parle de « recherche de doublons R (analyse N) » : les deux numéros ne se confondent plus.
 - Essayée sur Linux Mint 22.3, avec un disque débranché à chaud en pleine lecture.
 
