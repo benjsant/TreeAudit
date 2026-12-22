@@ -76,3 +76,12 @@ def adjustments_from_query(params: Iterable[tuple[str, str]]) -> Adjustments:
     return Adjustments(
         frozenset(excluded), categories, subfolders, names, destination, only, by_month
     )
+
+
+def adjustments_or_refusal(params: Iterable[tuple[str, str]]) -> Adjustments | AdjustmentError:
+    """The adjustments read from the address, or why they are refused: the
+    page then says so instead of showing a plan."""
+    try:
+        return adjustments_from_query(params)
+    except AdjustmentError as exc:
+        return exc

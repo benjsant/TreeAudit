@@ -489,7 +489,7 @@ def test_csv_exports_neutralise_formulas(client: TestClient, scanned: int) -> No
 
 
 def test_formula_at_the_start_of_a_cell_is_neutralised() -> None:
-    from treeaudit.web.exports import csv_cell
+    from treeaudit.app.exports import csv_cell
 
     for value in ("=1+1", "+cmd|' /C calc'!A0", "-2+3", "@SUM(1)", "\tx", "\rx"):
         assert csv_cell(value) == "'" + value

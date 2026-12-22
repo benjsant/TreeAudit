@@ -37,7 +37,6 @@ from treeaudit.db import scans as scans_db
 from treeaudit.filters.search import Sort
 from treeaudit.filters.spec import FilterError
 from treeaudit.organize import subfolders
-from treeaudit.organize.adjustments import AdjustmentError, Adjustments
 from treeaudit.organize.categories import CATEGORIES, DEVELOPMENT
 from treeaudit.organize.subfolders import NO_SUBFOLDERS
 from treeaudit.parasites.detect import DEFAULT_MIN_CONFIDENCE
@@ -49,7 +48,7 @@ from treeaudit.similar import images as similar_images
 from treeaudit.similar import trees as similar_trees
 from treeaudit.web.api import Config, Db, Jobs, accepted_root, get_session
 from treeaudit.web.jobview import job_json
-from treeaudit.web.organize_query import adjustments_from_query
+from treeaudit.web.organize_query import adjustments_or_refusal
 from treeaudit.web.search_form import SearchForm, spec_from_form
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
@@ -323,14 +322,6 @@ def projects_page(
     )
 
 
-def _adjustments(request: Request) -> Adjustments | AdjustmentError:
-    """Ranger's adjustments read from the address, or why they are refused."""
-    try:
-        return adjustments_from_query(request.query_params.multi_items())
-    except AdjustmentError as exc:
-        return exc
-
-
 @router.get("/scans/{scan_id}/organize")
 def organize_page(
     request: Request,
@@ -352,7 +343,7 @@ def organize_page(
         config,
         scan,
         node,
-        _adjustments(request),
+        adjustments_or_refusal(request.query_params.multi_items()),
         show_all=tout,
         propose=proposer,
         # The categories the user had unfolded stay so after "Mettre à jour l'aperçu".

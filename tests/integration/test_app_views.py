@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from treeaudit.app import explorer, organize, previews, tasks, views
+from treeaudit.app import explorer, exports, organize, previews, tasks, views
 from treeaudit.app.errors import (
     ConflictError,
     InvalidRequestError,
@@ -214,3 +214,27 @@ def test_previews(setup: tuple[Session, sqlite3.Connection]) -> None:
     session.statuses.clear()
     with pytest.raises(UnavailableError, match=r"^dossier indisponible : racine inconnue$"):
         previews.entry_image(session, conn, 1, image)
+
+
+def test_exports(setup: tuple[Session, sqlite3.Connection]) -> None:
+    session, conn = setup
+    found = exports.search_csv(conn, 1, FilterSpec(extensions=("jpg",)), Sort.PATH)
+    assert found.filename == "treeaudit-scan1-search.csv"
+    lines = "".join(found.body).splitlines()
+    assert lines[0] == "path,kind,size,mtime_ns"
+    assert [line.split(",")[0] for line in lines[1:4]] == [
+        "photos/a.jpg",
+        "photos/b.jpg",
+        "photos/c.jpg",
+    ]
+    assert lines[-1] == "# filtre,extension .jpg,,"
+    with pytest.raises(InvalidRequestError):
+        exports.search_csv(conn, 1, FilterSpec(name_regex="["), Sort.PATH)
+    tidy = exports.organize_script(conn, session.config, 1, None, Adjustments())
+    undo = exports.organize_script(conn, session.config, 1, None, Adjustments(), undo=True)
+    assert tidy.filename.startswith("treeaudit-ranger-1-") and isinstance(tidy.body, str)
+    assert undo.filename.startswith("treeaudit-annuler-rangement-1-")
+    with pytest.raises(InvalidRequestError, match=r"^ajustement refusé : élément inconnu$"):
+        exports.organize_script(conn, session.config, 1, None, AdjustmentError("élément inconnu"))
+    with pytest.raises(NotFoundError, match=r"^analyse inconnue$"):
+        exports.dupes_json(conn, 99)
