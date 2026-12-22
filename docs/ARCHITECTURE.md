@@ -32,6 +32,7 @@ Deux principes structurent tout le code :
 | `organize/` | « Ranger » : plan par catégories, choix des catégories à ranger (D-070), ajustements, script de rangement et d'annulation, sous-dossiers par règles | `plan.py`, `script.py` (D-041), `subfolders.py` (D-050) ; son banc d'essai est hors du paquet, dans `tools/subfolder_bench/` (D-066) |
 | `projects/` | « Projets et logiciels » : inventaire depuis l'index | `detect.py` (D-044) |
 | `preview/` | aperçu des images : lecture sûre, type reconnu au contenu | `images.py` (D-046) |
+| `app/` | couche application (D-075) : ce qu'une interface demande, en objets Python simples, sans HTTP ni fenêtre ; commandes de nettoyage proposées pour une sélection, panier, lectures de l'explorateur ; erreurs « introuvable », « demande invalide », « impossible maintenant » | `commands.py`, `analyses.py`, `explorer.py`, `queries.py`, `errors.py` |
 | `web/` | interface web : assemblage, pages, API JSON, exports, tâches de fond, sécurité HTTP | voir [Interface web](#interface-web) |
 | `shellcmd.py` | **toutes** les commandes de nettoyage proposées, et leur double vérification | D-025, D-045 |
 | `cli/` | ligne de commande : `parser.py` (syntaxe et aide), un module par groupe de commandes (`roots`, `archive`, `scan`, `dupes`, `serve`, `tools`), `common.py` (codes de sortie, configuration, tâche longue avec Ctrl+C), `confinement.py` (entrée dans le bac à sable du noyau, D-038 : code de sécurité, règle 17) ; `__init__.py` associe chaque commande à sa fonction (`COMMANDS`) | |
@@ -41,7 +42,7 @@ Deux principes structurent tout le code :
 
 ### Règles de dépendance
 
-- `web/` et `cli/` dépendent du moteur ; **le moteur ne dépend jamais de `web/`** ni de `cli/`, et `core/` ne dépend de rien d'autre. `tests/unit/test_architecture.py` fixe la liste des dépendances permises entre paquets : une nouvelle dépendance s'y ajoute exprès, avec sa raison. Seul cycle accepté : `db` ↔ `scanner` (`db` enregistre les objets définis par `scanner/models.py`).
+- `web/` et `cli/` dépendent du moteur ; **le moteur ne dépend jamais de `web/`** ni de `cli/`, ni de `app/` ; seules les interfaces utilisent `app/`, qui n'importe ni FastAPI, ni Jinja2, ni Qt (D-075). `core/` ne dépend de rien d'autre. `tests/unit/test_architecture.py` fixe la liste des dépendances permises entre paquets : une nouvelle dépendance s'y ajoute exprès, avec sa raison. Seul cycle accepté : `db` ↔ `scanner` (`db` enregistre les objets définis par `scanner/models.py`).
 - Les fonctions partagées vont au plus bas : l'écriture d'une taille dans `core/sizes.py`, la dernière recherche de doublons d'une analyse dans `db/dupes.py` (`latest_run`).
 - Écritures sur disque : `db/` et `core/datadir.py` dans le dossier de données ; `archive/output.py` dans le dossier d'archives, et nulle part ailleurs. Aucun autre module n'ouvre un fichier en écriture.
 - Aucun module n'exécute de programme : pas de `subprocess`, pas de `os.system` (un test statique le vérifie).
@@ -179,7 +180,7 @@ Toute nouvelle requête qui parcourt un sous-arbre doit suivre le même modèle.
 | `api.py` | API JSON sous `/api/` : tâches, commandes, panier, aperçu d'images ; connexion SQLite par requête (`get_db`) |
 | `exports.py` | exports JSON et CSV sous `/export/`, protégés contre l'injection de formules ; scripts de Ranger |
 | `jobs.py`, `live.py` | tâches de fond ; disques en direct (natif) |
-| `explorer.py`, `queries.py`, `summaries.py`, `search_form.py` | lectures pour l'explorateur, le panier, le bilan et la recherche |
+| `summaries.py`, `search_form.py` | lectures pour le bilan et la recherche (l'explorateur et le panier sont dans `app/`) |
 | `security.py` | contrôle de l'en-tête `Host` (contre le DNS rebinding), en-tête `X-TreeAudit-Request` et JSON exigés sur toute requête qui modifie, CSP stricte |
 | `static/app.js` | le JavaScript commun : tâches, sélections, commandes, panier, thème ; uniquement `textContent`, jamais de HTML injecté |
 | `static/similar_images.js` | chargé par la seule page des photos ressemblantes (D-069) : contrôle du navigateur, décodage, empreinte et vignette calculées par la page elle-même, envoi par lots, arrêt et reprise ; les mêmes bits dans Chromium, Firefox et WebKit |

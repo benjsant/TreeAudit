@@ -16,12 +16,12 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
+from treeaudit.app.queries import Node
 from treeaudit.db import dupes as dupes_db
 from treeaudit.duplicates.groups import guarded_places, protection_reason
 from treeaudit.parasites.cached import parasite_findings
 from treeaudit.parasites.detect import Finding
 from treeaudit.shellcmd import is_displayable
-from treeaudit.web.queries import Node
 
 PAGE_SIZE = 200
 MAX_COPIES_SHOWN = 50

@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import sqlite3
 from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Annotated, Any, Literal
 from urllib.parse import parse_qsl, urlencode
 
@@ -17,19 +18,18 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi import Path as PathParam
 from pydantic import BaseModel, Field, model_validator
 
+from treeaudit.app import commands
+from treeaudit.app.analyses import final_scan
+from treeaudit.app.errors import ConflictError, InvalidRequestError, NotFoundError
 from treeaudit.archive.destination import ArchiveDirStatus
 from treeaudit.core.config import ROOT_ID_PATTERN, AppConfig, RootConfig
 from treeaudit.core.datadir import own_dirs
-from treeaudit.db import dupes as dupes_db
 from treeaudit.db import images as images_db
 from treeaudit.db import scans as scans_db
 from treeaudit.db.connection import connect, from_sqlite_int
-from treeaudit.duplicates.groups import guarded_places, load_groups
 from treeaudit.duplicates.reader import Expected
-from treeaudit.duplicates.report import SelectionError, override_keep
 from treeaudit.duplicates.runner import expected_root_of
 from treeaudit.organize import plan as organize_plan
-from treeaudit.parasites.cached import parasite_findings
 from treeaudit.preview.images import (
     IMAGE_EXTENSIONS,
     MAX_PREVIEW_SIZE,
@@ -42,9 +42,7 @@ from treeaudit.roots.registry import RootStatus
 from treeaudit.roots.validation import REASON_MESSAGES
 from treeaudit.scanner.browse import Listing, list_folders
 from treeaudit.scanner.walker import SubpathError
-from treeaudit.shellcmd import Action, CleanupCommand, cleanup_command, is_displayable
-from treeaudit.similar import images as similar_images
-from treeaudit.web.explorer import Basket, resolve_basket
+from treeaudit.shellcmd import Action, is_displayable
 from treeaudit.web.jobs import Job, JobError, JobManager
 from treeaudit.web.live import refresh_roots
 
@@ -83,6 +81,19 @@ Config = Annotated[AppConfig, Depends(get_config)]
 Jobs = Annotated[JobManager, Depends(get_jobs)]
 
 
+@contextmanager
+def answered() -> Iterator[None]:
+    """Application errors as HTTP answers, with the same words for the user."""
+    try:
+        yield
+    except NotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except InvalidRequestError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except ConflictError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
 def accepted_root(request: Request, root_id: str) -> RootStatus:
     """The root, if it is known and accepted right now (disks come and go:
     the live statuses are read); 404 or 409 otherwise. A root not accepted at
@@ -109,13 +120,6 @@ def browse_root(config: AppConfig, root: RootConfig, path: str) -> Listing:
         own_dirs=own_dirs(config.data_dir, config.archive_dir),
         private_paths=root.private_paths,
     )
-
-
-def root_display(config: AppConfig, scan: sqlite3.Row) -> str:
-    """The root of a scan as the user knows it, to write in commands; the
-    recorded path if the root is no longer configured."""
-    root = config.get_root(scan["root_id"])
-    return root.shown_path if root is not None else str(scan["root_path"])
 
 
 @router.get("/roots/{root_id}/folders")
@@ -290,22 +294,6 @@ def cancel_job(jobs: Jobs) -> dict[str, bool]:
     return {"cancelled": jobs.cancel()}
 
 
-def left_out(result: CleanupCommand[Any]) -> set[int]:
-    """Targets the command does not name (unwritable path, refused by the
-    double check), by identity: what they hold is not freed (audit of
-    2026-11-25: the freed figure counted them)."""
-    return {id(t) for t in result.skipped} | {id(t) for t, _ in result.refused}
-
-
-def refused_warnings(result: CleanupCommand[Any]) -> list[str]:
-    """One line per target the double check refused, with why (shellcmd)."""
-    return [
-        f"Refusé par la double vérification : {target.rel_path_display or '(dossier analysé)'}"
-        f" — {reason}"
-        for target, reason in result.refused
-    ]
-
-
 # An image is shown, never run: no script, no plugin, no frame, even if opened alone.
 IMAGE_HEADERS = {
     "Content-Security-Policy": "default-src 'none'; sandbox",
@@ -367,12 +355,8 @@ MAX_SIGNATURES = 500
 
 
 def _final_scan(conn: sqlite3.Connection, scan_id: int) -> sqlite3.Row:
-    scan = scans_db.get_scan(conn, scan_id)
-    if scan is None:
-        raise HTTPException(404, "scan inconnu")
-    if scan["status"] in ("pending", "running"):
-        raise HTTPException(409, "l'analyse n'est pas terminée")
-    return scan
+    with answered():
+        return final_scan(conn, scan_id)
 
 
 @router.post("/scans/{scan_id}/images/todo")
@@ -465,35 +449,38 @@ class ParasiteCommand(BaseModel):
     min_confidence: int = Field(default=30, ge=0, le=100)
 
 
+def proposal_json(proposal: commands.Proposal) -> dict[str, Any]:
+    """A proposed command as the pages read it."""
+    return {
+        "command": proposal.command,
+        "count": proposal.count,
+        "freed": proposal.freed,
+        "skipped": proposal.skipped,
+        "warnings": proposal.warnings,
+    }
+
+
 @router.post("/scans/{scan_id}/parasites/command")
 def parasite_command(
     scan_id: int, body: ParasiteCommand, conn: Db, config: Config
 ) -> dict[str, Any]:
     """The command for the chosen findings, built from the index again: the
     page only sends numbers, never paths. TreeAudit never runs it (D-025)."""
-    scan = scans_db.get_scan(conn, scan_id)
-    if scan is None:
-        raise HTTPException(404, "scan inconnu")
-    findings = parasite_findings(conn, scan_id, min_confidence=body.min_confidence)
-    by_number = {f.number: f for f in findings}
-    unknown = sorted(set(body.numbers) - set(by_number))
-    if unknown:
-        raise HTTPException(422, f"détections inconnues : {unknown[:10]}")
-    selected = [by_number[n] for n in sorted(set(body.numbers))]
-    result = cleanup_command(
-        Action(body.action),
-        selected,
-        root_display(config, scan),
-        scanned=scan["subpath"],
-        protected=config.protected_paths(),
-        archive_name=f"scan{scan_id}-parasites.tar.gz",
-    )
+    with answered():
+        proposal = commands.parasite_command(
+            conn,
+            config,
+            scan_id,
+            body.numbers,
+            Action(body.action),
+            min_confidence=body.min_confidence,
+        )
     return {
-        "command": result.text,
-        "count": len(selected),
-        "skipped": [f.rel_path_display for f in result.skipped],
-        "warnings": refused_warnings(result),
-        "outside_green": [f.number for f in selected if f.band.value != "green"],
+        "command": proposal.command,
+        "count": proposal.count,
+        "skipped": proposal.skipped,
+        "warnings": proposal.warnings,
+        "outside_green": proposal.outside_green,
     }
 
 
@@ -511,42 +498,11 @@ class DupesCommand(BaseModel):
 def dupes_command(run_id: int, body: DupesCommand, conn: Db, config: Config) -> dict[str, Any]:
     """The command removing every copy not kept in the chosen groups, built
     from the index again. Protected copies are always kept."""
-    run = dupes_db.get_run(conn, run_id)
-    scan = scans_db.get_scan(conn, run["scan_id"]) if run is not None else None
-    if run is None or scan is None:
-        raise HTTPException(404, "analyse inconnue")
-    report = load_groups(conn, run_id)
-    by_number = {g.number: g for g in report.groups}
-    unknown = sorted(set(body.groups) - set(by_number))
-    if unknown:
-        raise HTTPException(422, f"groupes inconnus : {unknown[:10]}")
-    selected = []
-    try:
-        for number in sorted(set(body.groups)):
-            group = by_number[number]
-            if number in body.keep:
-                group = override_keep(group, body.keep[number])
-            selected.append(group)
-    except SelectionError as exc:
-        raise HTTPException(422, str(exc)) from exc
-    targets = [copy for group in selected for copy in group.removable]
-    size_of = {id(copy): group.size for group in selected for copy in group.removable}
-    result = cleanup_command(
-        Action(body.action),
-        targets,
-        root_display(config, scan),
-        scanned=scan["subpath"],
-        protected=config.protected_paths(),
-    )
-    out = left_out(result)
-    return {
-        "command": result.text,
-        "count": len(targets),
-        "freed": sum(g.recoverable for g in selected)
-        - sum(size_of[id(copy)] for copy in targets if id(copy) in out),
-        "skipped": [c.rel_path_display for c in result.skipped],
-        "warnings": refused_warnings(result),
-    }
+    with answered():
+        proposal = commands.dupes_command(
+            conn, config, run_id, body.groups, body.keep, Action(body.action)
+        )
+    return proposal_json(proposal)
 
 
 class ImagesCommand(BaseModel):
@@ -565,50 +521,17 @@ def images_command(scan_id: int, body: ImagesCommand, conn: Db, config: Config) 
     """The command removing the images proposed in the chosen groups, built
     from the index again: only images directly like the kept one, never a
     protected one (D-069)."""
-    scan = _final_scan(conn, scan_id)
-    try:
-        report = similar_images.similar_images(conn, scan_id)
-    except similar_images.SignaturesChangedError as exc:
-        raise HTTPException(409, str(exc)) from exc
-    if body.version != report.version:
-        raise HTTPException(409, "de nouvelles images ont été traitées depuis : recharge la page")
-    unknown = sorted(n for n in set(body.groups) if not 1 <= n <= len(report.groups))
-    if unknown:
-        raise HTTPException(422, f"groupes inconnus : {unknown[:10]}")
-    guarded = guarded_places(conn, scan_id)
-    selected = []
-    try:
-        for number in sorted(set(body.groups)):
-            group = report.groups[number - 1]
-            if number in body.keep:
-                group = similar_images.override_keep(group, body.keep[number], guarded)
-            selected.append(group)
-    except similar_images.SelectionError as exc:
-        raise HTTPException(422, str(exc)) from exc
-    targets = [member.image for group in selected for member in group.removable]
-    if not targets:
-        raise HTTPException(422, "Rien à proposer dans ces groupes.")
-    result = cleanup_command(
-        Action(body.action),
-        targets,
-        root_display(config, scan),
-        scanned=scan["subpath"],
-        protected=config.protected_paths(),
-    )
-    warnings = [
-        "Ressemblantes ne veut pas dire identiques : les photos d'une rafale sont des prises "
-        "différentes. Regarde les aperçus avant de lancer la commande."
-    ]
-    if scan["status"] != "complete":
-        warnings.append("L'analyse est incomplète : vérifie les éléments avant de lancer.")
-    out = left_out(result)
-    return {
-        "command": result.text,
-        "count": len(targets),
-        "freed": sum(image.size for image in targets if id(image) not in out),
-        "skipped": [image.rel_path_display for image in result.skipped],
-        "warnings": warnings + refused_warnings(result),
-    }
+    with answered():
+        proposal = commands.images_command(
+            conn,
+            config,
+            scan_id,
+            body.groups,
+            body.keep,
+            Action(body.action),
+            version=body.version,
+        )
+    return proposal_json(proposal)
 
 
 class BasketBody(BaseModel):
@@ -623,19 +546,11 @@ class BasketCommand(BasketBody):
     action: Literal["trash", "delete", "archive"] = "trash"
 
 
-def _basket(
-    conn: sqlite3.Connection, scan_id: int, entries: list[int]
-) -> tuple[sqlite3.Row, Basket]:
-    scan = scans_db.get_scan(conn, scan_id)
-    if scan is None:
-        raise HTTPException(404, "scan inconnu")
-    return scan, resolve_basket(conn, scan_id, entries)
-
-
 @router.post("/scans/{scan_id}/basket")
 def basket_content(scan_id: int, body: BasketBody, conn: Db) -> dict[str, Any]:
     """What the basket holds, read back from the index (D-036)."""
-    _, basket = _basket(conn, scan_id, body.entries)
+    with answered():
+        _, basket = commands.scan_basket(conn, scan_id, body.entries)
     return {
         "items": [
             {
@@ -659,41 +574,9 @@ def basket_content(scan_id: int, body: BasketBody, conn: Db) -> dict[str, Any]:
 @router.post("/scans/{scan_id}/basket/command")
 def basket_command(scan_id: int, body: BasketCommand, conn: Db, config: Config) -> dict[str, Any]:
     """Command for the basket. Paths come from the index, never from the page."""
-    scan, basket = _basket(conn, scan_id, body.entries)
-    warnings: list[str] = []
-    if basket.root_refused:
-        warnings.append("Le dossier analysé entier n'est jamais proposé : il a été retiré.")
-    if basket.unknown:
-        warnings.append(
-            f"{len(basket.unknown)} élément(s) n'existent pas dans cette analyse : ignorés."
-        )
-    if not basket.items:
-        raise HTTPException(422, "Le panier est vide.")
-    for item in basket.items:
-        if item.protection:
-            warnings.append(f"Protégé ({item.protection}) : {item.rel_path_display}")
-    if scan["status"] != "complete":
-        warnings.append("L'analyse est incomplète : vérifie les éléments avant de lancer.")
-    warnings.append(
-        "Commande préparée d'après l'analyse : si le disque a changé depuis, relance une analyse."
-    )
-    result = cleanup_command(
-        Action(body.action),
-        basket.items,
-        root_display(config, scan),
-        scanned=scan["subpath"],
-        protected=config.protected_paths(),
-        archive_name=f"scan{scan_id}-panier.tar.gz",
-    )
-    warnings += refused_warnings(result)
-    out = left_out(result)
-    return {
-        "command": result.text,
-        "count": len(basket.items),
-        "freed": basket.total - sum(i.allocated or 0 for i in basket.items if id(i) in out),
-        "skipped": [item.rel_path_display for item in result.skipped],
-        "warnings": warnings,
-    }
+    with answered():
+        proposal = commands.basket_command(conn, config, scan_id, body.entries, Action(body.action))
+    return proposal_json(proposal)
 
 
 @router.post("/quit")

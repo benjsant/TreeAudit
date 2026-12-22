@@ -89,7 +89,7 @@ Cible visée, à valider :
 
 L'interface web continue de marcher, toute la suite de tests passe à chaque étape.
 
-1. **Préparation des commandes** (le plus sensible) : de `web/api.py` vers une couche d'application `treeaudit/app/` (sélection par numéros, copie à garder, avertissements, place libérée), avec ses tests ; `shellcmd` ne bouge pas.
+1. **Préparation des commandes** (le plus sensible) : de `web/api.py` vers une couche d'application `treeaudit/app/` (sélection par numéros, copie à garder, avertissements, place libérée), avec ses tests ; `shellcmd` ne bouge pas. **Fait le 2026-12-22** (D-075) : `app/commands.py`, erreurs de `app/errors.py` traduites en 404, 422 et 409 par le web ; `explorer.py` et `queries.py` sont passés dans `app/` dès maintenant (le panier en dépend) ; `queries.py` ira dans `db/` à l'étape 3. Le contrôle de `test_architecture.py` pour `app` (jamais FastAPI, Jinja2, pydantic ni Qt) est déjà en place.
 2. **État de la session et tâches** : `app.state`, `live.py`, la construction de `serve`, `JobManager` vers `treeaudit/app/` ; les résultats des tâches disent ce qu'elles ont produit, plus d'adresses web (`photos/runner.py` compris).
 3. **Vues de l'index** : `queries.py` vers `db/`, `explorer.py` et `summaries.py` vers `app/`, la logique d'écran des pages (titre d'une analyse, bilan, regroupement de Ranger, projets, recherche) aussi ; les formats français dans un seul module.
 4. **Ranger** : `Adjustments` construit directement ; la lecture du format des formulaires reste dans le web. Découpage de `organize/plan.py`.

@@ -34,6 +34,7 @@ ALLOWED: dict[str, set[str]] = {
         "web",
     },
     "web": {
+        "app",
         "archive",
         "core",
         "db",
@@ -50,6 +51,9 @@ ALLOWED: dict[str, set[str]] = {
         "similar",
     },
     "gateway": {"core"},
+    # The application layer (D-075): what an interface asks for, in plain
+    # Python objects, whatever the interface (web pages today, a window next).
+    "app": {"core", "db", "duplicates", "parasites", "shellcmd", "similar"},
     "archive": {"core", "duplicates", "roots", "scanner"},
     "db": {"scanner"},
     # projects: software is recognised by its content, as on the projects page (D-068).
@@ -130,6 +134,27 @@ def test_the_engine_never_imports_an_interface() -> None:
     for source, targets in ALLOWED.items():
         if source not in INTERFACES:
             assert not targets & INTERFACES, source
+
+
+def test_only_the_interfaces_use_the_application_layer() -> None:
+    """app serves the interfaces; the engine below it never calls back up."""
+    users = {source for source, targets in ALLOWED.items() if "app" in targets}
+    assert users <= INTERFACES
+
+
+def test_the_application_layer_knows_no_interface_toolkit() -> None:
+    """No HTTP, no template, no window in app/: the same code serves both
+    interfaces (docs/REVUE_ARCHITECTURE.md, A.5)."""
+    forbidden = ("fastapi", "starlette", "jinja2", "pydantic", "PySide6", "PyQt6")
+    for path in (SRC / "app").rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ImportFrom) and node.module:
+                names = [node.module]
+            elif isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            else:
+                continue
+            assert not any(n.split(".")[0] in forbidden for n in names), path
 
 
 def test_core_depends_on_nothing_else() -> None:

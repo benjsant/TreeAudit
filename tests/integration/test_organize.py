@@ -521,7 +521,7 @@ def test_sizes_follow_the_explorer(
     plan, scan_id = scan_and_plan(tmp_path, messy, data_disk_table)
     conn = connect(str(tmp_path / "data"))
     try:
-        from treeaudit.web.queries import all_children, start_node
+        from treeaudit.app.queries import all_children, start_node
 
         start = start_node(conn, scan_id)
         assert start is not None

@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from treeaudit.app.explorer import MarkSource
 from treeaudit.core.config import RootConfig
 from treeaudit.db import dupes as dupes_db
 from treeaudit.db.connection import connect, connect_memory, database_path
@@ -31,7 +32,6 @@ from treeaudit.roots.validation import ValidationContext
 from treeaudit.scanner.models import ScanStatus
 from treeaudit.scanner.runner import ScanRequest, run_scan
 from treeaudit.shellcmd import Action
-from treeaudit.web.explorer import MarkSource
 
 non_root_only = pytest.mark.skipif(os.geteuid() == 0, reason="root bypasses permission checks")
 

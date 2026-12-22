@@ -17,6 +17,8 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response, StreamingResponse
 
 from treeaudit import __version__
+from treeaudit.app import queries
+from treeaudit.app.analyses import root_display
 from treeaudit.db import dupes as dupes_db
 from treeaudit.db import scans as scans_db
 from treeaudit.db.connection import connect
@@ -32,8 +34,7 @@ from treeaudit.organize.plan import (
 from treeaudit.organize.script import tidy_script, undo_script
 from treeaudit.parasites.cached import parasite_findings
 from treeaudit.shellcmd import host_path, safe_root
-from treeaudit.web import queries
-from treeaudit.web.api import Config, Db, root_display
+from treeaudit.web.api import Config, Db
 from treeaudit.web.search_form import SearchForm, spec_from_form
 
 router = APIRouter(prefix="/export")

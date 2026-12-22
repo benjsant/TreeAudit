@@ -27,6 +27,8 @@ from fastapi.responses import HTMLResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from treeaudit import __version__
+from treeaudit.app import explorer, queries
+from treeaudit.app.analyses import root_display
 from treeaudit.archive.listing import list_archives
 from treeaudit.core.config import ROOT_ID_PATTERN, AppConfig, RootConfig
 from treeaudit.core.datadir import index_size
@@ -53,8 +55,8 @@ from treeaudit.scanner.walker import SubpathError, parse_subpath
 from treeaudit.shellcmd import host_path, is_displayable, safe_root, visible
 from treeaudit.similar import images as similar_images
 from treeaudit.similar import trees as similar_trees
-from treeaudit.web import explorer, queries, summaries
-from treeaudit.web.api import Config, Db, Jobs, accepted_root, browse_root, root_display
+from treeaudit.web import summaries
+from treeaudit.web.api import Config, Db, Jobs, accepted_root, browse_root
 from treeaudit.web.live import refresh_roots
 from treeaudit.web.search_form import SearchForm, spec_from_form
 

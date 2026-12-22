@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from treeaudit.app import explorer
 from treeaudit.archive import destination
 from treeaudit.core.config import AppConfig, RootConfig
 from treeaudit.db import images as images_db
@@ -29,8 +30,8 @@ from treeaudit.roots.mountinfo import MountTable
 from treeaudit.roots.registry import evaluate_roots
 from treeaudit.roots.validation import RejectReason
 from treeaudit.scanner.models import ScanStatus
-from treeaudit.web import explorer, pages
 from treeaudit.web import jobs as jobs_module
+from treeaudit.web import pages
 from treeaudit.web.app import create_app
 
 CSRF = {"X-TreeAudit-Request": "1"}
@@ -1876,8 +1877,8 @@ def test_what_a_command_leaves_out_is_not_counted_as_freed() -> None:
     command (an unwritable name, a target the double check refused)."""
     from dataclasses import dataclass
 
+    from treeaudit.app.commands import left_out
     from treeaudit.shellcmd import CleanupCommand
-    from treeaudit.web.api import left_out
 
     @dataclass(frozen=True)
     class Target:
