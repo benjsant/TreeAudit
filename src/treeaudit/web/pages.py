@@ -11,11 +11,8 @@ only uses ``textContent`` (see static/app.js) and the CSP forbids inline code.
 
 from __future__ import annotations
 
-import errno
 import os
 import sqlite3
-from collections.abc import Mapping
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import quote
@@ -27,12 +24,12 @@ from fastapi.responses import HTMLResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from treeaudit import __version__
-from treeaudit.app import explorer, queries, summaries
+from treeaudit.app import explorer, formats, queries, summaries
 from treeaudit.app.analyses import root_display
 from treeaudit.archive.listing import list_archives
 from treeaudit.core.config import ROOT_ID_PATTERN, AppConfig, RootConfig
 from treeaudit.core.datadir import index_size
-from treeaudit.core.sizes import decimal, human_size, is_sparse
+from treeaudit.core.sizes import is_sparse
 from treeaudit.db import dupes as dupes_db
 from treeaudit.db import photos as photos_db
 from treeaudit.db import scans as scans_db
@@ -61,98 +58,7 @@ from treeaudit.web.search_form import SearchForm, spec_from_form
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 
-STATUS_LABELS = {
-    "complete": "terminée",
-    "incomplete": "incomplète",
-    "cancelled": "annulée",
-    "failed": "échouée",
-    "running": "en cours",
-    "pending": "en attente",
-}
-_MONTHS = (
-    "janv.",
-    "févr.",
-    "mars",
-    "avr.",
-    "mai",
-    "juin",
-    "juil.",
-    "août",
-    "sept.",
-    "oct.",
-    "nov.",
-    "déc.",
-)
-
-
-def _date(value: int | str | None) -> str:
-    """'20 oct. 2026' from a scan timestamp (ISO text) or an mtime in nanoseconds."""
-    if value is None:
-        return "-"
-    if isinstance(value, str):
-        moment = datetime.fromisoformat(value)
-    else:
-        try:
-            moment = datetime.fromtimestamp(value / 1e9, UTC)
-        except (OverflowError, OSError, ValueError):  # a file dated year 300 000
-            return "date invalide"
-    return f"{moment.day} {_MONTHS[moment.month - 1]} {moment.year}"
-
-
-def _datetime(value: int) -> str:
-    """'20 oct. 2026 à 14:05' (local time) from an mtime in nanoseconds."""
-    try:
-        moment = datetime.fromtimestamp(value / 1e9).astimezone()
-    except (OverflowError, OSError, ValueError):
-        return "date invalide"
-    return f"{moment.day} {_MONTHS[moment.month - 1]} {moment.year} à {moment:%H:%M}"
-
-
-def _age(value: int | None) -> str:
-    """'il y a 3 ans' from an mtime in nanoseconds."""
-    if value is None:
-        return "date inconnue"
-    days = (datetime.now(UTC).timestamp() - value / 1e9) / 86_400
-    if days < 31:
-        return "ce mois-ci"
-    if days < 365:
-        return f"il y a {int(days // 30.4)} mois"
-    years = int(days // 365.25)
-    return "il y a 1 an" if years == 1 else f"il y a {years} ans"
-
-
 GALLERY_PAGE_SIZE = 40
-
-_THIN_SPACE = chr(0x202F)  # French thousands separator
-
-
-def _number(value: int) -> str:
-    """150355 -> '150 355' (French thousands separator)."""
-    return f"{value:,}".replace(",", _THIN_SPACE)
-
-
-# Why a file could not be read, in words; the system's message stays in a tooltip.
-_ERRNO_REASONS = {
-    errno.EACCES: "accès refusé",
-    errno.EPERM: "accès refusé",
-    errno.ENOENT: "n'existe plus",
-    errno.EIO: "erreur de lecture : disque débranché ou abîmé ?",
-    errno.ENODEV: "disque débranché",
-    errno.ENXIO: "disque débranché",
-    errno.ENOTCONN: "disque débranché",
-    errno.ELOOP: "remplacé par un lien symbolique, non suivi",
-    errno.ENOTDIR: "n'est plus un dossier",
-    errno.ENAMETOOLONG: "chemin trop long",
-}
-
-
-def _reason(error: Mapping[str, Any]) -> str:
-    """A scan or duplicate-search error said in French."""
-    if error["operation"] == "changed":
-        return "a changé depuis l'analyse (ou le disque a été débranché) : relance l'analyse"
-    if error["operation"] == "verify" and error["errno"] is None:
-        return "même empreinte mais contenu différent : pas compté comme doublon"
-    return _ERRNO_REASONS.get(error["errno"]) or str(error["message"])
 
 
 def _shown(value: object) -> object:
@@ -174,14 +80,14 @@ def _environment() -> jinja2.Environment:
         lstrip_blocks=True,
         finalize=_shown,
     )
-    env.filters["size"] = human_size
-    env.filters["decimal"] = decimal
-    env.filters["reason"] = _reason
-    env.filters["date"] = _date
-    env.filters["datetime"] = _datetime
-    env.filters["number"] = _number
-    env.filters["age"] = _age
-    env.filters["status"] = lambda value: STATUS_LABELS.get(value, value)
+    env.filters["size"] = formats.human_size
+    env.filters["decimal"] = formats.decimal
+    env.filters["reason"] = formats.error_reason
+    env.filters["date"] = formats.date
+    env.filters["datetime"] = formats.date_time
+    env.filters["number"] = formats.number
+    env.filters["age"] = formats.age
+    env.filters["status"] = formats.status
     env.globals["version"] = __version__
     return env
 
@@ -611,8 +517,8 @@ def organize_page(
         error = f"Ajustement refusé : {exc}"
     except organize_plan.PlanTooLargeError:
         error = (
-            f"Ce dossier contient plus de {organize_plan.MAX_ENTRIES:,} éléments : "
-            "choisis un sous-dossier dans l'explorateur.".replace(",", "\u202f")
+            f"Ce dossier contient plus de {formats.number(organize_plan.MAX_ENTRIES)} éléments : "
+            "choisis un sous-dossier dans l'explorateur."
         )
     folder = host_path(root_display(config, scan), node.rel_path)
     by_category: dict[str, list[Any]] = {}

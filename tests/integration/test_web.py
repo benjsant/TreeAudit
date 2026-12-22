@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from treeaudit.app import explorer
+from treeaudit.app import explorer, formats
 from treeaudit.app import jobs as jobs_module
 from treeaudit.archive import destination
 from treeaudit.core.config import AppConfig, RootConfig
@@ -31,7 +31,6 @@ from treeaudit.roots.mountinfo import MountTable
 from treeaudit.roots.registry import evaluate_roots
 from treeaudit.roots.validation import RejectReason
 from treeaudit.scanner.models import ScanStatus
-from treeaudit.web import pages
 from treeaudit.web.app import create_app
 from treeaudit.web.jobview import job_json
 
@@ -953,7 +952,7 @@ def test_unread_files_are_listed_under_the_warning(
 )
 def test_errors_are_said_in_words(operation: str, code: int | None, said: str) -> None:
     error = {"operation": operation, "errno": code, "message": "Value too large"}
-    assert pages._reason(error) == said
+    assert formats.error_reason(error) == said
 
 
 def test_basket_content_and_command(client: TestClient, scanned: int) -> None:

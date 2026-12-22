@@ -124,7 +124,7 @@ def test_the_root_itself_can_be_the_project(
 
 
 def test_age_mention() -> None:
-    from treeaudit.web.pages import _age
+    from treeaudit.app.formats import age as _age
 
     now = time.time()
     day = 86_400 * 1_000_000_000
