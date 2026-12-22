@@ -25,7 +25,9 @@ STATUSES = (
 @pytest.fixture
 def client(tmp_path: Path) -> TestClient:
     config = AppConfig(data_dir=str(tmp_path / "data"), roots=tuple(s.root for s in STATUSES))
-    return TestClient(create_app(config, STATUSES), base_url="http://127.0.0.1:8765")
+    return TestClient(
+        create_app(config, STATUSES, peer_check=None), base_url="http://127.0.0.1:8765"
+    )
 
 
 def test_health(client: TestClient) -> None:

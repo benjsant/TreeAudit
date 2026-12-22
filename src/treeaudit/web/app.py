@@ -28,6 +28,7 @@ from treeaudit.roots.mountinfo import MountTable, read_mountinfo
 from treeaudit.roots.registry import RootStatus, current_home
 from treeaudit.roots.validation import REASON_MESSAGES
 from treeaudit.web import api, exports, pages
+from treeaudit.web.peer import PeerCheck
 from treeaudit.web.security import install_security_middlewares
 
 RootId = Annotated[str, PathParam(pattern=f"^{ROOT_ID_PATTERN.pattern}$")]
@@ -73,13 +74,16 @@ def create_app(
     external_enabled: bool = False,
     quit: Callable[[], None] | None = None,
     detect: Detection | None = None,
+    peer_check: PeerCheck | None,
 ) -> FastAPI:
     """Build the application for the given, already validated, roots.
 
     ``quit`` stops the server: offered as a button in the native mode, which
     may run without a terminal (AppImage, D-038). ``detect`` finds the disks
     plugged in now (native mode: the host's mounts are seen live); the roots
-    are then refreshed when the home and choice pages open.
+    are then refreshed when the home and choice pages open. ``peer_check``
+    decides whose connections are served (D-077): required, so that no caller
+    leaves it out by mistake; None only in Docker and in tests.
     """
     prepare_data_dir(config.data_dir)
     app = FastAPI(
@@ -90,7 +94,7 @@ def create_app(
         redoc_url=None,
         openapi_url=None,
     )
-    install_security_middlewares(app)
+    install_security_middlewares(app, peer_check)
     app.add_exception_handler(RequestValidationError, _validation_error_handler)
     app.add_exception_handler(StarletteHTTPException, _http_error_handler)
 

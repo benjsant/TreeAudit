@@ -24,6 +24,7 @@ def serve(args: argparse.Namespace) -> int:
 
     from treeaudit.app.session import Session, live_detection
     from treeaudit.web.app import create_app
+    from treeaudit.web.peer import same_account
 
     config, disks = load_with_disks(args)
     prepare_data_dir(config.data_dir)
@@ -55,6 +56,9 @@ def serve(args: argparse.Namespace) -> int:
         quit=None if config.container_mode else stop,
         # In Docker the container only sees what was mounted at its start.
         detect=None if config.container_mode else live_detection(config),
+        # In Docker the browser's connection comes through the relay: its
+        # account cannot be seen (D-077).
+        peer_check=None if config.container_mode else same_account(),
     )
     servers.append(
         uvicorn.Server(

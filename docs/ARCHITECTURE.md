@@ -182,7 +182,8 @@ Toute nouvelle requête qui parcourt un sous-arbre doit suivre le même modèle.
 | `organize_query.py` | lecture des ajustements de Ranger dans l'adresse d'une page |
 | `jobview.py` | une tâche de fond en JSON pour les pages, avec l'adresse de son résultat |
 | `search_form.py` | lecture du formulaire de recherche (l'explorateur, le panier et les résumés du bilan sont dans `app/`) |
-| `security.py` | contrôle de l'en-tête `Host` (contre le DNS rebinding), en-tête `X-TreeAudit-Request` et JSON exigés sur toute requête qui modifie, CSP stricte |
+| `security.py` | contrôle de l'en-tête `Host` (contre le DNS rebinding), en-tête `X-TreeAudit-Request` et JSON exigés sur toute requête qui modifie, CSP stricte ; en natif, seules les connexions du compte qui a lancé TreeAudit sont servies (D-077) |
+| `peer.py` | à quel compte appartient une connexion, lu dans `/proc/self/net/tcp` et `tcp6` ; refus si elle est introuvable (D-077) |
 | `static/app.js` | le JavaScript commun : tâches, sélections, commandes, panier, thème ; uniquement `textContent`, jamais de HTML injecté |
 | `static/similar_images.js` | chargé par la seule page des photos ressemblantes (D-069) : contrôle du navigateur, décodage, empreinte et vignette calculées par la page elle-même, envoi par lots, arrêt et reprise ; les mêmes bits dans Chromium, Firefox et WebKit |
 

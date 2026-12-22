@@ -13,6 +13,7 @@ La sécurité repose d'abord sur le **confinement des accès**, vérifié par l'
 | Système hôte | Accès à `/proc`, `/sys`, socket Docker… | Refus de ces racines ; aucun montage global ; conteneur non privilégié |
 | Index et rapports | Fuite des chemins (données personnelles) | Stockage local `0700/0600`, aucun envoi distant |
 | Navigateur | Site tiers pilotant l'API locale, XSS par nom de fichier | Contrôle `Host`, en-tête personnalisé, autoéchappement, CSP |
+| Serveur local | Autre compte de la même machine qui interroge le port | En natif, seul le compte qui a lancé TreeAudit est servi : le noyau dit à qui appartient chaque connexion (D-077) |
 
 **Hors du modèle de menace** : un attaquant qui a déjà les droits de l'utilisateur ou de root sur la machine. TreeAudit ne protège pas contre lui.
 
@@ -65,10 +66,11 @@ La sécurité repose d'abord sur le **confinement des accès**, vérifié par l'
 
 ## API et navigateur
 - Écoute sur `127.0.0.1` en natif ; en Docker, port publié uniquement sur `127.0.0.1` (D-010).
+- **Un seul compte servi, en natif** (D-077) : `127.0.0.1` écarte les autres machines, pas les autres comptes de celle-ci. Pour chaque requête, le serveur cherche la connexion dans `/proc/self/net/tcp` (ou `tcp6`) et ne répond que si son autre bout appartient au compte qui a lancé TreeAudit ; sinon 403, sans rien lire. Connexion introuvable, adresse inattendue ou table illisible : refus. Aucun secret n'est en jeu, donc aucun ne peut fuir (une adresse à jeton passée au navigateur se lirait dans sa ligne de commande, que tout compte peut lire). Limites : un programme lancé sous le même compte est servi (il lit déjà les fichiers de ce compte) ; en Docker, la connexion arrive par le relais et son compte ne se voit pas : ce contrôle n'y existe pas.
 - L'en-tête `Host` est vérifié (protection contre le DNS rebinding).
 - Pas de CORS. Les requêtes qui modifient l'état exigent `Content-Type: application/json` et `X-TreeAudit-Request: 1` (D-018).
 - Les routes désignent une racine par son identifiant, jamais par un chemin absolu. Les entrées sont désignées par leur identifiant dans l'index.
-- Aucune route ne permet de lire un fichier arbitraire. La future visionneuse texte lira uniquement une entrée indexée d'une racine autorisée, avec une taille limitée.
+- Aucune route ne permet de lire un fichier arbitraire. La future visionneuse texte lira uniquement une entrée indexée d'une racine autorisée, avec une taille limitée, et seulement après le contrôle du compte (D-077).
 - Les noms de fichiers sont des données non fiables : autoéchappement Jinja2, aucun `innerHTML`, `Content-Security-Policy: default-src 'self'`.
 - Les tâches longues s'exécutent dans un thread de travail annulable ; un seul scan actif à la fois en V1.
 

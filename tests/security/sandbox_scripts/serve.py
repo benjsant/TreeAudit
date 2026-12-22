@@ -12,6 +12,7 @@ from treeaudit.core.sandbox import Policy, restrict
 from treeaudit.roots.mountinfo import parse_mountinfo
 from treeaudit.roots.registry import evaluate_roots
 from treeaudit.web.app import create_app
+from treeaudit.web.peer import same_account
 
 base, port = Path(sys.argv[1]), int(sys.argv[2])
 root, data = base / "disk", base / "data"
@@ -26,7 +27,9 @@ config = AppConfig(
     data_dir=str(data), roots=(RootConfig(id="disk", path=str(root), label="disk"),), port=port
 )
 statuses = evaluate_roots(config, mounts, home=None)
-app = create_app(config, statuses, mounts=lambda: mounts, home=lambda: None)
+app = create_app(
+    config, statuses, mounts=lambda: mounts, home=lambda: None, peer_check=same_account()
+)
 
 restrict(Policy(write_dirs=(str(data),), listen_ports=(port,)))
 uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")

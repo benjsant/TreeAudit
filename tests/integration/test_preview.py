@@ -164,7 +164,11 @@ def client(
     )
     mounts = data_disk_table(str(tmp_path))
     app = create_app(
-        config, evaluate_roots(config, mounts, home=None), mounts=lambda: mounts, home=lambda: None
+        config,
+        evaluate_roots(config, mounts, home=None),
+        mounts=lambda: mounts,
+        home=lambda: None,
+        peer_check=None,
     )
     with TestClient(app, base_url="http://127.0.0.1:8765") as test_client:
         response = test_client.post(

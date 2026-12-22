@@ -76,7 +76,7 @@ def client(
     mounts = data_disk_table(str(tmp_path))
     statuses = evaluate_roots(config, mounts, home=None)
     assert [s.accepted for s in statuses] == [True, False]
-    app = create_app(config, statuses, mounts=lambda: mounts, home=lambda: None)
+    app = create_app(config, statuses, mounts=lambda: mounts, home=lambda: None, peer_check=None)
     with TestClient(app, base_url="http://127.0.0.1:8765") as test_client:
         yield test_client
     app.state.session.jobs.cancel()
@@ -579,7 +579,7 @@ def archive_client(
     )
     mounts = data_disk_table(str(tmp_path))
     statuses = evaluate_roots(config, mounts, home=None)
-    app = create_app(config, statuses, mounts=lambda: mounts, home=lambda: None)
+    app = create_app(config, statuses, mounts=lambda: mounts, home=lambda: None, peer_check=None)
     with TestClient(app, base_url="http://127.0.0.1:8765") as test_client:
         yield test_client
     app.state.session.jobs.cancel()
@@ -739,7 +739,12 @@ def disks_client(
     ]
     mounts = data_disk_table(str(tmp_path))
     app = create_app(
-        config, statuses, mounts=lambda: mounts, home=lambda: None, external_disks=detected
+        config,
+        statuses,
+        mounts=lambda: mounts,
+        home=lambda: None,
+        external_disks=detected,
+        peer_check=None,
     )
     with TestClient(app, base_url="http://127.0.0.1:8765") as test_client:
         yield test_client
@@ -1040,7 +1045,12 @@ def computer_client(
     statuses = (RootStatus(root=personal), RootStatus(root=internal))
     mounts = data_disk_table(str(tmp_path))
     app = create_app(
-        config, statuses, mounts=lambda: mounts, home=lambda: None, external_enabled=True
+        config,
+        statuses,
+        mounts=lambda: mounts,
+        home=lambda: None,
+        external_enabled=True,
+        peer_check=None,
     )
     with TestClient(app, base_url="http://127.0.0.1:8765") as test_client:
         yield test_client
@@ -1125,6 +1135,7 @@ def test_quit_stops_the_server_and_cancels_the_job(
         mounts=lambda: mounts,
         home=lambda: None,
         quit=lambda: stopped.append(True),
+        peer_check=None,
     )
     with TestClient(app, base_url="http://127.0.0.1:8765") as quitting:
         page = quitting.get("/")
@@ -1163,7 +1174,13 @@ def test_disks_plugged_in_while_running_are_offered(
         )
 
     app = create_app(
-        base, (), mounts=lambda: mounts, home=lambda: None, external_enabled=True, detect=detect
+        base,
+        (),
+        mounts=lambda: mounts,
+        home=lambda: None,
+        external_enabled=True,
+        detect=detect,
+        peer_check=None,
     )
     with TestClient(app, base_url="http://127.0.0.1:8765") as live:
         before = live.get("/scan/new").text
@@ -1320,7 +1337,11 @@ def test_rule_sub_folders_are_shown_never_applied(
     )
     mounts = data_disk_table(str(tmp_path))
     app = create_app(
-        config, evaluate_roots(config, mounts, home=None), mounts=lambda: mounts, home=lambda: None
+        config,
+        evaluate_roots(config, mounts, home=None),
+        mounts=lambda: mounts,
+        home=lambda: None,
+        peer_check=None,
     )
     with TestClient(app, base_url="http://127.0.0.1:8765") as plain:
         scan_id = run_job(plain, "/api/scans", {"root_id": "main", "subpath": ""})["scan_id"]
@@ -1370,7 +1391,11 @@ def test_the_next_batch_of_sub_folders_after_accepting_the_first(
     )
     mounts = data_disk_table(str(tmp_path))
     app = create_app(
-        config, evaluate_roots(config, mounts, home=None), mounts=lambda: mounts, home=lambda: None
+        config,
+        evaluate_roots(config, mounts, home=None),
+        mounts=lambda: mounts,
+        home=lambda: None,
+        peer_check=None,
     )
     with TestClient(app, base_url="http://127.0.0.1:8765") as plain:
         scan_id = run_job(plain, "/api/scans", {"root_id": "main", "subpath": ""})["scan_id"]
