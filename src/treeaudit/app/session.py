@@ -20,7 +20,8 @@ from collections.abc import Callable, Sequence
 from treeaudit.app.errors import ConflictError, NotFoundError
 from treeaudit.app.jobs import JobManager
 from treeaudit.archive.destination import ArchiveDirStatus, evaluate_archive_dir
-from treeaudit.core.config import AppConfig
+from treeaudit.core.config import AppConfig, RootConfig
+from treeaudit.core.datadir import own_dirs
 from treeaudit.roots.external import ExternalDisk
 from treeaudit.roots.mountinfo import MountTable, read_mountinfo
 from treeaudit.roots.registry import (
@@ -31,10 +32,22 @@ from treeaudit.roots.registry import (
     with_personal_folder,
 )
 from treeaudit.roots.validation import REASON_MESSAGES
+from treeaudit.scanner.browse import Listing, list_folders
 
 # The roots as found now: the configuration with its roots, their validation,
 # and every detected disk, refused ones included.
 Detection = Callable[[], tuple[AppConfig, tuple[RootStatus, ...], Sequence[ExternalDisk]]]
+
+
+def browse_root(config: AppConfig, root: RootConfig, path: str) -> Listing:
+    """Sub-folders offered in the folder picker: never TreeAudit's own, nor
+    private ones. SubpathError for a path that could escape, OSError if unreadable."""
+    return list_folders(
+        root.path,
+        path,
+        own_dirs=own_dirs(config.data_dir, config.archive_dir),
+        private_paths=root.private_paths,
+    )
 
 
 def live_detection(config: AppConfig) -> Detection:

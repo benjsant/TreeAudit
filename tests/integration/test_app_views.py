@@ -10,7 +10,13 @@ from pathlib import Path
 
 import pytest
 
-from treeaudit.app import explorer, organize, views
+from treeaudit.app import explorer, organize, previews, tasks, views
+from treeaudit.app.errors import (
+    ConflictError,
+    InvalidRequestError,
+    NotFoundError,
+    UnavailableError,
+)
 from treeaudit.app.session import Session
 from treeaudit.core.config import AppConfig, RootConfig
 from treeaudit.core.datadir import prepare_data_dir
@@ -160,3 +166,51 @@ def _entry(conn: sqlite3.Connection, rel_path: bytes) -> int:
         "SELECT entry_id FROM entry WHERE scan_id = 1 AND rel_path = ?", (rel_path,)
     ).fetchone()
     return int(row["entry_id"])
+
+
+def test_tasks_refuse_in_words(setup: tuple[Session, sqlite3.Connection]) -> None:
+    session, conn = setup
+    with pytest.raises(NotFoundError, match=r"^racine inconnue$"):
+        tasks.start_scan(session, "nope", "")
+    with pytest.raises(ConflictError, match=r"^racine refusée : "):
+        tasks.start_scan(session, "gone", "")
+    with pytest.raises(InvalidRequestError, match=r"^sous-dossier invalide$"):
+        tasks.start_scan(session, "main", "../x")
+    with pytest.raises(NotFoundError, match=r"^scan inconnu$"):
+        tasks.start_dupes(session, conn, 99, micro=False)
+    with pytest.raises(NotFoundError, match=r"^dossier inconnu$"):
+        tasks.check_photo_dates(conn, 1, 99_999)
+    with pytest.raises(ConflictError, match=r"^archivage indisponible : "):
+        tasks.start_archive_of_entry(session, conn, 1, _entry(conn, b"photos"))
+    with pytest.raises(NotFoundError, match=r"^analyse inconnue$"):
+        tasks.forget_scan(session, conn, 99)
+
+
+def test_one_job_at_a_time(setup: tuple[Session, sqlite3.Connection]) -> None:
+    session, conn = setup
+    job = tasks.start_compact(session)
+    try:
+        if job.running:  # a compaction may already be over
+            with pytest.raises(ConflictError):
+                tasks.forget_scan(session, conn, 1)
+    finally:
+        session.jobs.wait()
+    assert job.error is None
+    tasks.forget_scan(session, conn, 1)
+    assert views.home(session, conn).analyses == []
+
+
+def test_previews(setup: tuple[Session, sqlite3.Connection]) -> None:
+    session, conn = setup
+    with pytest.raises(InvalidRequestError, match=r"^pas d'aperçu pour cet élément$"):
+        previews.entry_image(session, conn, 1, _entry(conn, b"photos"))
+    with pytest.raises(NotFoundError, match=r"^élément inconnu$"):
+        previews.entry_image(session, conn, 1, 99_999)
+    image = _entry(conn, b"photos/a.jpg")
+    # Not a real JPEG: the content decides, the file alone is refused.
+    with pytest.raises(ConflictError):
+        previews.entry_image(session, conn, 1, image)
+    # The folder no longer offered (its disk unplugged): the whole folder is unavailable.
+    session.statuses.clear()
+    with pytest.raises(UnavailableError, match=r"^dossier indisponible : racine inconnue$"):
+        previews.entry_image(session, conn, 1, image)

@@ -27,6 +27,7 @@ from fastapi.templating import Jinja2Templates
 from treeaudit import __version__
 from treeaudit.app import explorer, formats, organize, views
 from treeaudit.app.analyses import analysis_title, path_prefix, root_display
+from treeaudit.app.session import browse_root
 from treeaudit.archive.listing import list_archives
 from treeaudit.core.config import ROOT_ID_PATTERN
 from treeaudit.core.sizes import is_sparse
@@ -46,7 +47,7 @@ from treeaudit.scanner.walker import SubpathError, parse_subpath
 from treeaudit.shellcmd import is_displayable, visible
 from treeaudit.similar import images as similar_images
 from treeaudit.similar import trees as similar_trees
-from treeaudit.web.api import Config, Db, Jobs, accepted_root, browse_root, get_session
+from treeaudit.web.api import Config, Db, Jobs, accepted_root, get_session
 from treeaudit.web.jobview import job_json
 from treeaudit.web.organize_query import adjustments_from_query
 from treeaudit.web.search_form import SearchForm, spec_from_form

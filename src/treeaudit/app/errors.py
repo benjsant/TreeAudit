@@ -1,8 +1,9 @@
 """Why a request to the application cannot be answered, in words for the user.
 
-Three kinds, whatever the interface: the thing asked for does not exist, the
-request itself is wrong, or the state forbids it now. The web interface turns
-them into 404, 422 and 409; a window shows the message.
+Four kinds, whatever the interface: the thing asked for does not exist, the
+request itself is wrong, the state forbids it now, or the analysed folder
+cannot be read now. The web interface turns them into 404, 422, 409 and
+503; a window shows the message.
 """
 
 from __future__ import annotations
@@ -24,3 +25,7 @@ class InvalidRequestError(AppError):
 
 class ConflictError(AppError):
     """Not possible in the current state (analysis running, results changed)."""
+
+
+class UnavailableError(AppError):
+    """The analysed folder cannot be read now (disk unplugged, folder replaced)."""

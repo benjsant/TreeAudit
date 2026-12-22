@@ -7,7 +7,6 @@ routes are POST and go through the CSRF guard (web/security.py).
 
 from __future__ import annotations
 
-import os
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -18,29 +17,25 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi import Path as PathParam
 from pydantic import BaseModel, Field, model_validator
 
-from treeaudit.app import commands
+from treeaudit.app import commands, previews, tasks
 from treeaudit.app.analyses import final_scan
-from treeaudit.app.errors import ConflictError, InvalidRequestError, NotFoundError
-from treeaudit.app.jobs import Job, JobError, JobManager
-from treeaudit.app.session import Session
-from treeaudit.core.config import ROOT_ID_PATTERN, AppConfig, RootConfig
-from treeaudit.core.datadir import own_dirs
+from treeaudit.app.errors import (
+    ConflictError,
+    InvalidRequestError,
+    NotFoundError,
+    UnavailableError,
+)
+from treeaudit.app.jobs import JobManager
+from treeaudit.app.session import Session, browse_root
+from treeaudit.core.config import ROOT_ID_PATTERN, AppConfig
 from treeaudit.db import images as images_db
-from treeaudit.db import scans as scans_db
-from treeaudit.db.connection import connect, from_sqlite_int
-from treeaudit.duplicates.reader import Expected
-from treeaudit.duplicates.runner import expected_root_of
+from treeaudit.db.connection import connect
 from treeaudit.organize.adjustments import AdjustmentError
 from treeaudit.preview.images import (
     IMAGE_EXTENSIONS,
     MAX_PREVIEW_SIZE,
-    PreviewError,
-    RootUnavailableError,
-    previewable,
-    read_image,
 )
 from treeaudit.roots.registry import RootStatus
-from treeaudit.scanner.browse import Listing, list_folders
 from treeaudit.scanner.walker import SubpathError
 from treeaudit.shellcmd import Action, is_displayable
 from treeaudit.web.jobview import job_json
@@ -96,6 +91,8 @@ def answered() -> Iterator[None]:
         raise HTTPException(422, str(exc)) from exc
     except ConflictError as exc:
         raise HTTPException(409, str(exc)) from exc
+    except UnavailableError as exc:
+        raise HTTPException(503, str(exc)) from exc
 
 
 def accepted_root(request: Request, root_id: str) -> RootStatus:
@@ -103,16 +100,6 @@ def accepted_root(request: Request, root_id: str) -> RootStatus:
     404 or 409 otherwise."""
     with answered():
         return get_session(request).accepted_root(root_id)
-
-
-def browse_root(config: AppConfig, root: RootConfig, path: str) -> Listing:
-    """Sub-folders offered in the picker: never TreeAudit's own, nor private ones."""
-    return list_folders(
-        root.path,
-        path,
-        own_dirs=own_dirs(config.data_dir, config.archive_dir),
-        private_paths=root.private_paths,
-    )
 
 
 @router.get("/roots/{root_id}/folders")
@@ -152,27 +139,18 @@ class DupesStart(BaseModel):
 
 
 @router.post("/scans", status_code=202)
-def start_scan(body: ScanStart, request: Request, jobs: Jobs) -> dict[str, Any]:
+def start_scan(body: ScanStart, request: Request) -> dict[str, Any]:
     """Start a scan in the background; 409 if another job runs."""
-    accepted_root(request, body.root_id)
-    try:
-        job = jobs.start_scan(body.root_id, body.subpath)
-    except SubpathError as exc:
-        raise HTTPException(422, "sous-dossier invalide") from exc
-    except JobError as exc:
-        raise HTTPException(409, str(exc)) from exc
+    with answered():
+        job = tasks.start_scan(get_session(request), body.root_id, body.subpath)
     return {"job": job_json(job)}
 
 
 @router.post("/scans/{scan_id}/dupes", status_code=202)
-def start_dupes(scan_id: int, body: DupesStart, jobs: Jobs, conn: Db) -> dict[str, Any]:
+def start_dupes(scan_id: int, body: DupesStart, request: Request, conn: Db) -> dict[str, Any]:
     """Start a search for duplicates on a recorded scan; 409 if another job runs."""
-    if scans_db.get_scan(conn, scan_id) is None:
-        raise HTTPException(404, "scan inconnu")
-    try:
-        job = jobs.start_dupes(scan_id, micro=body.micro)
-    except JobError as exc:
-        raise HTTPException(409, str(exc)) from exc
+    with answered():
+        job = tasks.start_dupes(get_session(request), conn, scan_id, micro=body.micro)
     return {"job": job_json(job)}
 
 
@@ -189,15 +167,13 @@ class PhotoDatesStart(BaseModel):
 
 
 @router.post("/scans/{scan_id}/photo-dates", status_code=202)
-def start_photo_dates(scan_id: int, body: PhotoDatesStart, jobs: Jobs, conn: Db) -> dict[str, Any]:
+def start_photo_dates(
+    scan_id: int, body: PhotoDatesStart, request: Request, conn: Db
+) -> dict[str, Any]:
     """Read the dates the photos below a folder were taken (D-071); 409 if
     another job runs or the analysis is not finished."""
-    _final_scan(conn, scan_id)
-    row = conn.execute(
-        "SELECT kind FROM entry WHERE scan_id = ? AND entry_id = ?", (scan_id, body.dir)
-    ).fetchone()
-    if row is None or row["kind"] != "dir":
-        raise HTTPException(404, "dossier inconnu")
+    with answered():
+        tasks.check_photo_dates(conn, scan_id, body.dir)
     # Only the adjustments Ranger accepts come back, re-encoded by the server:
     # the address it goes back to is always a Ranger page of this analysis.
     pairs = [
@@ -210,20 +186,15 @@ def start_photo_dates(scan_id: int, body: PhotoDatesStart, jobs: Jobs, conn: Db)
     except AdjustmentError as exc:
         raise HTTPException(422, f"Ajustement refusé : {exc}") from exc
     back = urlencode([("dir", str(body.dir)), *pairs])
-    try:
-        job = jobs.start_photo_dates(
-            scan_id, body.dir, return_to=f"/scans/{scan_id}/organize?{back}"
+    with answered():
+        job = tasks.start_photo_dates(
+            get_session(request),
+            conn,
+            scan_id,
+            body.dir,
+            return_to=f"/scans/{scan_id}/organize?{back}",
         )
-    except JobError as exc:
-        raise HTTPException(409, str(exc)) from exc
     return {"job": job_json(job)}
-
-
-def archive_enabled(request: Request) -> None:
-    """409 unless the archive folder was accepted at startup (D-032)."""
-    status = get_session(request).archive_status
-    if not status.enabled:
-        raise HTTPException(409, f"archivage indisponible : {status.message}")
 
 
 class ArchiveStart(BaseModel):
@@ -234,46 +205,22 @@ class ArchiveStart(BaseModel):
 
 
 @router.post("/archives", status_code=202)
-def start_archive(body: ArchiveStart, request: Request, jobs: Jobs) -> dict[str, Any]:
+def start_archive(body: ArchiveStart, request: Request) -> dict[str, Any]:
     """Archive a folder chosen in the folder picker (names shown there are valid UTF-8)."""
-    archive_enabled(request)
-    accepted_root(request, body.root_id)
-    return {"job": job_json(_start_archive(jobs, body.root_id, body.subpath))}
+    with answered():
+        job = tasks.start_archive(get_session(request), body.root_id, body.subpath)
+    return {"job": job_json(job)}
 
 
 @router.post("/scans/{scan_id}/entries/{entry_id}/archive", status_code=202)
 def start_archive_of_entry(
-    scan_id: int, entry_id: int, request: Request, jobs: Jobs, conn: Db
+    scan_id: int, entry_id: int, request: Request, conn: Db
 ) -> dict[str, Any]:
     """Archive a folder seen in an analysis. Its raw name comes from the index, so
     folders whose name is not valid UTF-8 can be archived too (D-014)."""
-    archive_enabled(request)
-    scan = scans_db.get_scan(conn, scan_id)
-    row = conn.execute(
-        "SELECT rel_path, kind, dev, ino FROM entry WHERE scan_id = ? AND entry_id = ?",
-        (scan_id, entry_id),
-    ).fetchone()
-    if scan is None or row is None:
-        raise HTTPException(404, "dossier inconnu")
-    if row["kind"] != "dir":
-        raise HTTPException(422, "seuls les dossiers peuvent être archivés")
-    status = accepted_root(request, scan["root_id"])
-    if scan["root_path"] != status.root.path:
-        raise HTTPException(409, "cette analyse a été faite sur un autre dossier : relance-la")
-    subpath = os.fsdecode(bytes(row["rel_path"]))
-    expected = (from_sqlite_int(row["dev"]), from_sqlite_int(row["ino"]))
-    return {"job": job_json(_start_archive(jobs, scan["root_id"], subpath, expected))}
-
-
-def _start_archive(
-    jobs: JobManager, root_id: str, subpath: str, expected: tuple[int, int] | None = None
-) -> Job:
-    try:
-        return jobs.start_archive(root_id, subpath, expected_folder=expected)
-    except SubpathError as exc:
-        raise HTTPException(422, "sous-dossier invalide") from exc
-    except JobError as exc:
-        raise HTTPException(409, str(exc)) from exc
+    with answered():
+        job = tasks.start_archive_of_entry(get_session(request), conn, scan_id, entry_id)
+    return {"job": job_json(job)}
 
 
 @router.get("/jobs/current")
@@ -297,49 +244,10 @@ IMAGE_HEADERS = {
 
 
 @router.get("/scans/{scan_id}/entries/{entry_id}/image")
-def entry_image(
-    request: Request, scan_id: int, entry_id: int, conn: Db, config: Config
-) -> Response:
+def entry_image(request: Request, scan_id: int, entry_id: int, conn: Db) -> Response:
     """The original bytes of an image of the analysis (D-046), read safely."""
-    scan = scans_db.get_scan(conn, scan_id)
-    if scan is None:
-        raise HTTPException(404, "scan inconnu")
-    row = conn.execute(
-        "SELECT rel_path, kind, extension, size, mtime_ns, dev, ino FROM entry "
-        "WHERE scan_id = ? AND entry_id = ?",
-        (scan_id, entry_id),
-    ).fetchone()
-    if row is None:
-        raise HTTPException(404, "élément inconnu")
-    if not previewable(row["kind"], row["extension"], row["size"]):
-        raise HTTPException(422, "pas d'aperçu pour cet élément")
-    # The whole folder unavailable (disk unplugged, refused, changed) is 503,
-    # one file 409: the similar images page stops on the first, and only
-    # records the second (found by the audit of 2026-11-25).
-    try:
-        root = accepted_root(request, scan["root_id"]).root
-    except HTTPException as exc:
-        raise HTTPException(503, f"dossier indisponible : {exc.detail}") from exc
-    if root.path != scan["root_path"]:
-        raise HTTPException(503, "dossier indisponible : la racine a changé depuis l'analyse")
-    expected = Expected(
-        dev=from_sqlite_int(row["dev"]),
-        ino=from_sqlite_int(row["ino"]),
-        size=row["size"],
-        mtime_ns=row["mtime_ns"],
-    )
-    try:
-        image = read_image(
-            root.path,
-            expected_root_of(conn, scan, root.path),
-            bytes(row["rel_path"]),
-            expected,
-            private_paths=root.private_paths,
-        )
-    except RootUnavailableError as exc:
-        raise HTTPException(503, f"dossier indisponible : {exc}") from exc
-    except (PreviewError, OSError) as exc:
-        raise HTTPException(409, str(exc) or "aperçu impossible") from exc
+    with answered():
+        image = previews.entry_image(get_session(request), conn, scan_id, entry_id)
     return Response(image.content, media_type=image.media_type, headers=IMAGE_HEADERS)
 
 
@@ -587,22 +495,17 @@ def quit_server(request: Request, jobs: Jobs) -> dict[str, bool]:
 
 
 @router.post("/scans/{scan_id}/forget")
-def forget_scan(scan_id: int, jobs: Jobs, conn: Db) -> dict[str, bool]:
+def forget_scan(scan_id: int, request: Request, conn: Db) -> dict[str, bool]:
     """Erase what TreeAudit recorded for an analysis (D-043): its index, its
     duplicate analyses, its summaries. Never a file of the analysed folder."""
-    job = jobs.current
-    if job is not None and job.running:
-        raise HTTPException(409, "une tâche est en cours : attends sa fin ou annule-la")
-    if not scans_db.forget_scan(conn, scan_id):
-        raise HTTPException(404, "analyse inconnue")
+    with answered():
+        tasks.forget_scan(get_session(request), conn, scan_id)
     return {"forgotten": True}
 
 
 @router.post("/index/compact", status_code=202)
-def compact_index(jobs: Jobs) -> dict[str, Any]:
+def compact_index(request: Request) -> dict[str, Any]:
     """Give the index's free space back to the disk, as a job."""
-    try:
-        job = jobs.start_compact()
-    except JobError as exc:
-        raise HTTPException(409, str(exc)) from exc
+    with answered():
+        job = tasks.start_compact(get_session(request))
     return {"job": job_json(job)}
