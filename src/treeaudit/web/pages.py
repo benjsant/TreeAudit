@@ -11,6 +11,7 @@ only uses ``textContent`` (see static/app.js) and the CSP forbids inline code.
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import sqlite3
 from pathlib import Path
@@ -24,33 +25,24 @@ from fastapi.responses import HTMLResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from treeaudit import __version__
-from treeaudit.app import explorer, formats, summaries
-from treeaudit.app.analyses import root_display
+from treeaudit.app import explorer, formats, organize, views
+from treeaudit.app.analyses import analysis_title, path_prefix, root_display
 from treeaudit.archive.listing import list_archives
-from treeaudit.core.config import ROOT_ID_PATTERN, AppConfig, RootConfig
-from treeaudit.core.datadir import index_size
+from treeaudit.core.config import ROOT_ID_PATTERN
 from treeaudit.core.sizes import is_sparse
 from treeaudit.db import dupes as dupes_db
 from treeaudit.db import nodes as nodes_db
-from treeaudit.db import photos as photos_db
 from treeaudit.db import scans as scans_db
-from treeaudit.duplicates.groups import load_groups
-from treeaudit.duplicates.reader import GONE_MESSAGE
-from treeaudit.filters.search import Sort, search
-from treeaudit.filters.spec import FilterError, compile_filter, describe
+from treeaudit.filters.search import Sort
+from treeaudit.filters.spec import FilterError
 from treeaudit.organize import plan as organize_plan
 from treeaudit.organize import subfolders
 from treeaudit.organize.subfolders import NO_SUBFOLDERS
-from treeaudit.parasites.cached import parasite_findings
-from treeaudit.parasites.commands import recreate_command
-from treeaudit.parasites.detect import DEFAULT_MIN_CONFIDENCE, Band
-from treeaudit.photos import exif
+from treeaudit.parasites.detect import DEFAULT_MIN_CONFIDENCE
 from treeaudit.preview.images import looks_like_image
-from treeaudit.projects.detect import PROJECT, SOFTWARE, find_projects
-from treeaudit.roots.registry import RootStatus
-from treeaudit.roots.validation import REASON_MESSAGES, RejectReason
+from treeaudit.projects.detect import PROJECT, SOFTWARE
 from treeaudit.scanner.walker import SubpathError, parse_subpath
-from treeaudit.shellcmd import host_path, is_displayable, safe_root, visible
+from treeaudit.shellcmd import is_displayable, visible
 from treeaudit.similar import images as similar_images
 from treeaudit.similar import trees as similar_trees
 from treeaudit.web.api import Config, Db, Jobs, accepted_root, browse_root, get_session
@@ -58,8 +50,6 @@ from treeaudit.web.jobview import job_json
 from treeaudit.web.search_form import SearchForm, spec_from_form
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
-
-GALLERY_PAGE_SIZE = 40
 
 
 def _shown(value: object) -> object:
@@ -126,68 +116,22 @@ def _scan_or_404(conn: sqlite3.Connection, scan_id: int) -> sqlite3.Row:
     return scan
 
 
-def path_prefix(config: AppConfig, scan: sqlite3.Row) -> str:
-    """Host path of the analysed root, ending with "/": shown before relative paths."""
-    return root_display(config, scan).rstrip("/") + "/"
-
-
-def analysis_where(config: AppConfig, scan: sqlite3.Row) -> str:
-    """Where an analysis was made, as the user knows it: the disk or folder and
-    the sub-folder (an unknown root keeps its identifier)."""
-    root = config.get_root(scan["root_id"])
-    shown = root.shown_path.rstrip("/") if root is not None else f"« {scan['root_id']} »"
-    return f"{shown}/{scan['subpath']}" if scan["subpath"] else shown
-
-
-def analysis_title(config: AppConfig, scan: sqlite3.Row) -> str:
-    """Short name of what was analysed: the folder name, as the user knows it."""
-    shown = root_display(config, scan).rstrip("/")
-    if scan["subpath"]:
-        shown = f"{shown}/{scan['subpath']}"
-    return os.path.basename(shown) or shown or str(scan["root_id"])
-
-
-def _free_pages(conn: sqlite3.Connection) -> int:
-    row = conn.execute("PRAGMA freelist_count").fetchone()
-    return int(row[0]) if row is not None else 0
+def fields_of(view: Any) -> dict[str, Any]:
+    """The fields of a view, one by one, for a template (never deep-copied)."""
+    return {field.name: getattr(view, field.name) for field in dataclasses.fields(view)}
 
 
 @router.get("/")
 def index(request: Request, conn: Db) -> Response:
-    """Home page: the analyses, the roots refused and why, the index size.
-    The roots are checked again first: a disk may have been plugged in."""
+    """Home page: the analyses, the roots refused and why, the index size."""
     session = get_session(request)
-    session.refresh_roots()
-    config = session.config
-    statuses = session.statuses
-    refused = [
-        {"label": s.root.label, "message": REASON_MESSAGES[s.reason]}
-        for s in statuses.values()
-        # Not mounted in the container = not configured: nothing to report.
-        if s.reason is not None and s.reason is not RejectReason.NOT_MOUNTED and not s.root.external
-    ]
-    analyses = [
-        {
-            "scan": scan,
-            "title": analysis_title(config, scan),
-            "where": analysis_where(config, scan),
-            "available": statuses.get(scan["root_id"]) is not None
-            and statuses[scan["root_id"]].accepted,
-        }
-        for scan in scans_db.list_scans(conn, limit=100)
-    ]
+    view = views.home(session, conn)
     return render(
         request,
         "index.html",
-        analyses=analyses,
-        refused=refused,
-        can_analyse=any(s.accepted for s in statuses.values()) or session.external_enabled,
-        index_size=index_size(config.data_dir),
-        # Nothing to compact on a fresh install; after forgetting the last
-        # analysis, its free pages are what compacting gives back.
-        can_compact=bool(analyses) or _free_pages(conn) > 0,
+        **fields_of(view),
         compacted=request.query_params.get("compacte") is not None,
-        container_mode=config.container_mode,
+        container_mode=session.config.container_mode,
     )
 
 
@@ -202,8 +146,7 @@ def new_scan(
     session = get_session(request)
     if root is None:
         session.refresh_roots()  # the disks plugged in now (native mode)
-    statuses = session.statuses
-    accepted = [s for s in statuses.values() if s.accepted]
+    accepted = [s for s in session.statuses.values() if s.accepted]
     external_enabled = session.external_enabled
     if root is None:
         if len(accepted) == 1 and not external_enabled:
@@ -212,13 +155,7 @@ def new_scan(
             return render(
                 request,
                 "scan_new.html",
-                roots=[s for s in accepted if not s.root.detected],
-                home=[_disk_card(s.root) for s in accepted if s.root.personal],
-                internal=[_disk_card(s.root) for s in accepted if s.root.internal],
-                disks=[
-                    _disk_card(s.root) for s in accepted if s.root.external and not s.root.internal
-                ],
-                refused_disks=_refused_disks(request, statuses),
+                **fields_of(views.root_choices(session)),
                 external_enabled=external_enabled,
                 root=None,
             )
@@ -252,33 +189,6 @@ def new_scan(
     )
 
 
-def _disk_card(root: RootConfig) -> dict[str, Any]:
-    """An accepted disk or folder with its disk's usage (statvfs, metadata only)."""
-    try:
-        st = os.statvfs(root.path)
-    except OSError:
-        total = used = None
-    else:
-        total = st.f_blocks * st.f_frsize
-        used = total - st.f_bfree * st.f_frsize
-    return {"root": root, "total": total, "used": used}
-
-
-def _refused_disks(request: Request, statuses: dict[str, RootStatus]) -> list[dict[str, str]]:
-    """Disks not offered, and why: refused on the host, or again in the container."""
-    refused = [
-        {"name": disk.name, "message": disk.message or ""}
-        for disk in get_session(request).external_disks
-        if not disk.accepted
-    ]
-    refused += [
-        {"name": s.root.label, "message": REASON_MESSAGES[s.reason]}
-        for s in statuses.values()
-        if s.root.external and s.reason is not None
-    ]
-    return refused
-
-
 @router.get("/archives")
 def archives_page(request: Request, config: Config) -> Response:
     """« Mes archives »: what the archive folder holds, read without
@@ -304,34 +214,22 @@ def job_page(request: Request, jobs: Jobs) -> Response:
 def summary_page(request: Request, scan_id: int, conn: Db, config: Config) -> Response:
     """The summary: what to clean, duplicates, where the space goes."""
     scan = _scan_or_404(conn, scan_id)
-    start = nodes_db.start_node(conn, scan_id)
-    biggest = nodes_db.children(conn, scan_id, start.entry_id, limit=5)[0] if start else []
-    parasites = summaries.parasites_summary(conn, scan_id)
-
-    def dupes_summary(micro: bool) -> dict[str, Any] | None:
-        # Whatever its state: the summary tells a running or failed search too.
-        run = dupes_db.latest_run(conn, scan_id, micro=micro, finished_only=False)
-        if run is None:
-            return None
-        return {"run": run, **summaries.dupes_summary(conn, run["id"])}
-
     return render(
         request,
         "scan.html",
         scan=scan,
         title=analysis_title(config, scan),
-        start=start,
-        biggest=biggest,
-        safe_count=parasites["safe_count"],
-        safe_size=parasites["safe_size"],
-        check_count=parasites["check_count"],
-        check_size=parasites["check_size"],
-        dupes=dupes_summary(micro=False),
-        micro=dupes_summary(micro=True),
-        extensions=scans_db.top_extensions(conn, scan_id, limit=15),
-        errors=scans_db.list_errors(conn, scan_id, limit=50),
-        exclusions=scans_db.list_exclusions(conn, scan_id, limit=50),
+        **fields_of(views.overview(conn, scan_id)),
     )
+
+
+def _folder_or_404(conn: sqlite3.Connection, scan_id: int, dir: int | None) -> nodes_db.Node:
+    node = (
+        nodes_db.start_node(conn, scan_id) if dir is None else nodes_db.get_node(conn, scan_id, dir)
+    )
+    if node is None or node.kind != "dir":
+        raise HTTPException(404, "Ce dossier n'existe pas dans cette analyse.")
+    return node
 
 
 @router.get("/scans/{scan_id}/space")
@@ -348,25 +246,8 @@ def space_page(
     """The explorer (D-036): browse the analysed folder like a file manager;
     its images as a gallery (D-046)."""
     scan = _scan_or_404(conn, scan_id)
-    if dir is None:
-        node = nodes_db.start_node(conn, scan_id)
-    else:
-        node = nodes_db.get_node(conn, scan_id, dir)
-    if node is None or node.kind != "dir":
-        raise HTTPException(404, "Ce dossier n'existe pas dans cette analyse.")
-    nodes = explorer.sort_nodes(nodes_db.all_children(conn, scan_id, node.entry_id), sort)
-    images = [n for n in nodes if looks_like_image(n.kind, n.raw_path, n.size)]
-    gallery = vue == "galerie" and bool(images)
-    if gallery:
-        # Few per page: a browser holds every decoded photo of the page in memory.
-        listed, page_size = images, GALLERY_PAGE_SIZE
-    else:
-        listed, page_size = nodes, explorer.PAGE_SIZE
-    pages = max(1, -(-len(listed) // page_size))
-    page = min(page, pages)
-    shown = listed[(page - 1) * page_size : page * page_size]
-    source = explorer.MarkSource(conn, scan_id)
-    marks = source.marks([(n.entry_id, n.raw_path, n.kind) for n in shown])
+    node = _folder_or_404(conn, scan_id, dir)
+    view = explorer.folder_view(conn, scan_id, node, sort, page=page, gallery=vue == "galerie")
     return render(
         request,
         "space.html",
@@ -374,17 +255,10 @@ def space_page(
         title=analysis_title(config, scan),
         node=node,
         crumbs=nodes_db.breadcrumb(conn, scan_id, node),
-        children=shown,
-        marks=marks,
-        total_children=len(nodes),
+        **fields_of(view),
         sort=sort,
         sorts=explorer.SORT_LABELS,
-        page=page,
-        pages=pages,
-        dupes_run=source.dupes_run,
-        image_count=len(images),
-        gallery=gallery,
-        vue="galerie" if gallery else "liste",
+        vue="galerie" if view.gallery else "liste",
     )
 
 
@@ -413,6 +287,9 @@ def entry_page(request: Request, scan_id: int, entry_id: int, conn: Db, config: 
     )
 
 
+PROJECT_GROUPS = {"tout": None, "projet": PROJECT, "logiciel": SOFTWARE}
+
+
 @router.get("/scans/{scan_id}/projects")
 def projects_page(
     request: Request,
@@ -424,68 +301,23 @@ def projects_page(
 ) -> Response:
     """Projects and software (D-044): inventory, old projects, recreatable space."""
     scan = _scan_or_404(conn, scan_id)
-    found = find_projects(conn, scan_id)
-    counts = {group: sum(f.group == group for f in found) for group in (PROJECT, SOFTWARE)}
-    shown = [f for f in found if voir == "tout" or f.group == voir]
-    if tri == "date":  # the oldest first; unknown dates last
-        shown.sort(key=lambda f: (f.last_change_ns is None, f.last_change_ns or 0))
-    display = root_display(config, scan)
+    view = views.projects_view(
+        conn,
+        scan_id,
+        root_display(config, scan),
+        group=PROJECT_GROUPS[voir],
+        oldest_first=tri == "date",
+    )
     return render(
         request,
         "projects.html",
         scan=scan,
         title=analysis_title(config, scan),
-        found=shown,
-        counts=counts,
-        recreatable_size=sum(f.recreatable_size for f in found),
-        recreate={
-            finding.number: recreate_command(finding, display)
-            for f in found
-            for finding in f.recreatable
-        },
+        **fields_of(view),
         tri=tri,
         voir=voir,
         min_confidence=DEFAULT_MIN_CONFIDENCE,
     )
-
-
-ORGANIZE_SHOWN = 30
-"""Elements shown per category; all of them are in the script."""
-
-
-def _grouped_by_subfolder(
-    moves: list[organize_plan.Move], found: subfolders.Suggestions | None
-) -> list[organize_plan.Move]:
-    """The same moves, those going to one sub-folder next to each other.
-
-    Proposed sub-folders first, in the order proposed (themes, then shared words), then the
-    sub-folders already chosen, then the rest; only the display order changes.
-    """
-    proposed = found.by_entry if found is not None else {}
-    rank = {name: index for index, name in enumerate(found.subfolders if found else ())}
-    if not proposed and not any(move.subfolder for move in moves):
-        return moves
-
-    def key(move: organize_plan.Move) -> tuple[int, int, str]:
-        idea = proposed.get(move.entry_id)
-        if idea is not None:
-            return (0, rank.get(idea, len(rank)), idea)
-        if move.subfolder:
-            return (1, 0, move.subfolder.casefold())
-        return (2, 0, "")
-
-    return sorted(moves, key=key)  # stable: the plan's order within a group
-
-
-def _copies_of(
-    conn: sqlite3.Connection, scan_id: int, moves: list[organize_plan.Move]
-) -> dict[int, int]:
-    """Entry -> identical files, for the files shown, once duplicates were searched."""
-    run = dupes_db.latest_run(conn, scan_id, micro=False)
-    files = [move.entry_id for move in moves if move.kind == "file"]
-    if run is None or not files:
-        return {}
-    return explorer.copy_counts(conn, scan_id, run["id"], files)
 
 
 @router.get("/scans/{scan_id}/organize")
@@ -503,51 +335,18 @@ def organize_page(
     Adjustments (elements left in place, other categories or folder names)
     come in the query string and are checked again before use."""
     scan = _scan_or_404(conn, scan_id)
-    node = (
-        nodes_db.start_node(conn, scan_id) if dir is None else nodes_db.get_node(conn, scan_id, dir)
+    node = _folder_or_404(conn, scan_id, dir)
+    view = organize.organize_view(
+        conn,
+        config,
+        scan,
+        node,
+        request.query_params.multi_items(),
+        show_all=tout,
+        propose=proposer,
+        # The categories the user had unfolded stay so after "Mettre à jour l'aperçu".
+        unfolded=request.query_params.getlist("ouvert"),
     )
-    if node is None or node.kind != "dir":
-        raise HTTPException(404, "Ce dossier n'existe pas dans cette analyse.")
-    plan, error = None, None
-    photo_dates: photos_db.Counts | None = None
-    try:
-        adjustments = organize_plan.adjustments_from_query(request.query_params.multi_items())
-        plan = organize_plan.make_plan(conn, scan_id, node.entry_id, adjustments)
-        photo_dates = photos_db.counts(conn, scan_id, node.entry_id, extensions=exif.EXTENSIONS)
-    except organize_plan.AdjustmentError as exc:
-        error = f"Ajustement refusé : {exc}"
-    except organize_plan.PlanTooLargeError:
-        error = (
-            f"Ce dossier contient plus de {formats.number(organize_plan.MAX_ENTRIES)} éléments : "
-            "choisis un sous-dossier dans l'explorateur."
-        )
-    folder = host_path(root_display(config, scan), node.rel_path)
-    by_category: dict[str, list[Any]] = {}
-    if plan is not None:
-        for move in plan.moves:
-            by_category.setdefault(move.category, []).append(move)
-    # Sub-folders by fixed rules (D-050): instant, for everyone, shown the same way.
-    found = None
-    if proposer in by_category and proposer not in NO_SUBFOLDERS:
-        found = subfolders.propose(proposer, by_category[proposer])
-    # The categories the user had unfolded stay so after "Mettre à jour l'aperçu".
-    unfolded = {name for name in request.query_params.getlist("ouvert") if name in by_category}
-    if found is not None:
-        unfolded.add(found.category)
-    if not unfolded and by_category:
-        unfolded.add(next(iter(by_category)))
-    shown_per_category = None if tout else ORGANIZE_SHOWN
-    for name, moves in by_category.items():
-        by_category[name] = _grouped_by_subfolder(moves, found)
-    shown = [
-        move
-        for name, moves in by_category.items()
-        for move in (
-            moves
-            if shown_per_category is None or (found and name == found.category)
-            else moves[:shown_per_category]
-        )
-    ]
     return render(
         request,
         "organize.html",
@@ -555,13 +354,7 @@ def organize_page(
         title=analysis_title(config, scan),
         node=node,
         crumbs=nodes_db.breadcrumb(conn, scan_id, node),
-        plan=plan,
-        error=error,
-        folder=folder,
-        by_category=by_category,
-        scripts_possible=safe_root(folder),
-        shown_per_category=shown_per_category,
-        copies=_copies_of(conn, scan_id, shown),
+        **fields_of(view),
         show_all=tout,
         categories=organize_plan.CATEGORIES,
         development=organize_plan.DEVELOPMENT,
@@ -571,9 +364,6 @@ def organize_page(
             for key, value in request.query_params.multi_items()
             if key not in ("tout", "proposer")
         ),
-        suggestions=found,
-        photo_dates=photo_dates,
-        unfolded=unfolded,
         no_subfolders=NO_SUBFOLDERS,
         # A group holds at least MIN_MEMBERS elements and never all of them.
         min_to_propose=subfolders.MIN_MEMBERS + 1,
@@ -598,29 +388,17 @@ def parasites_page(
     """« À nettoyer »: the parasite findings above a confidence threshold,
     each with its explanation and, when known, how to build it back."""
     scan = _scan_or_404(conn, scan_id)
-    display = root_display(config, scan)
-    findings = parasite_findings(conn, scan_id, min_confidence=min_confidence)
-    rows: list[dict[str, Any]] = [
-        {"finding": f, "recreate": recreate_command(f, display)} for f in findings
-    ]
+    view = views.cleanup_view(
+        conn, scan_id, root_display(config, scan), min_confidence=min_confidence
+    )
     return render(
         request,
         "parasites.html",
         scan=scan,
         title=analysis_title(config, scan),
-        safe=[r for r in rows if r["finding"].band is Band.GREEN],
-        check=[r for r in rows if r["finding"].band is Band.ORANGE],
-        doubt=[r for r in rows if r["finding"].band is Band.RED],
+        **fields_of(view),
         min_confidence=min_confidence,
     )
-
-
-def _similar_note(conn: sqlite3.Connection, scan_id: int) -> dict[str, Any]:
-    """What the page says before any comparison: searches done or to do."""
-    return {
-        "run": dupes_db.latest_run(conn, scan_id, micro=False),
-        "micro": similar_trees.latest_run(conn, scan_id, micro=True),
-    }
 
 
 @router.get("/scans/{scan_id}/similar")
@@ -635,7 +413,7 @@ def similar_page(request: Request, scan_id: int, conn: Db, config: Config) -> Re
         title=analysis_title(config, scan),
         prefix=path_prefix(config, scan),
         report=report,
-        **_similar_note(conn, scan_id),
+        **fields_of(views.similar_note(conn, scan_id)),
     )
 
 
@@ -703,7 +481,7 @@ def similar_pair_page(
         pair=pair,
         complete=run.complete,
         shown=similar_trees.SHOWN,
-        **_similar_note(conn, scan_id),
+        **fields_of(views.similar_note(conn, scan_id)),
     )
 
 
@@ -722,23 +500,18 @@ def dupes_page(
     if run is None:
         raise HTTPException(404, "Cette recherche de doublons n'existe pas.")
     scan = _scan_or_404(conn, run["scan_id"])
-    report = load_groups(conn, run_id)
+    view = views.dupes_view(conn, run)
     return render(
         request,
         "dupes.html",
         run=run,
         scan=scan,
         title=analysis_title(config, scan),
-        report=report,
+        **fields_of(view),
         prefix=path_prefix(config, scan),
-        groups=report.groups[:limit],
+        groups=view.report.groups[:limit],
         limit=limit,
         copies=copies,
-        removable=sum(len(g.removable) for g in report.groups),
-        recoverable=sum(g.recoverable for g in report.groups),
-        errors=dupes_db.list_errors(conn, run_id, limit=50),
-        # A search stopped by a disk unplugged (D-074); never an internal message.
-        gone=GONE_MESSAGE if run["failure"] == GONE_MESSAGE else None,
     )
 
 
@@ -753,16 +526,12 @@ def search_page(
     """The search form and, once submitted, its result. Errors in the criteria
     (a bad regex...) are shown on the form, never as a server error."""
     scan = _scan_or_404(conn, scan_id)
-    result = None
+    found = None
     error = None
-    description = None
     if form.submitted:
         try:
-            spec = spec_from_form(form)
-            compiled = compile_filter(spec)
-            description = describe(spec)
-            result = search(
-                conn, scan_id, compiled, limit=form.limit, sort=Sort(form.sort), time_budget=30.0
+            found = views.run_search(
+                conn, scan_id, spec_from_form(form), limit=form.limit, sort=Sort(form.sort)
             )
         except FilterError as exc:
             error = str(exc)
@@ -773,8 +542,8 @@ def search_page(
         title=analysis_title(config, scan),
         form=form,
         advanced_open=form.has_advanced,
-        result=result,
+        result=None if found is None else found.result,
         error=error,
-        description=description,
+        description=None if found is None else found.description,
         query=request.url.query,
     )

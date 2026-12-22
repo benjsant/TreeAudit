@@ -133,7 +133,9 @@ class Comparison:
 
 
 @dataclass(frozen=True, slots=True)
-class _Run:
+class Run:
+    """A finished search for duplicates: the sizes it compared, whether it read everything."""
+
     id: int
     min_size: int
     max_size: int | None
@@ -144,7 +146,7 @@ class _Run:
 class _Knowledge:
     """What the searches for duplicates learnt, by inode."""
 
-    runs: tuple[_Run, ...]
+    runs: tuple[Run, ...]
     """The search, then the small-files search if there was one."""
     digests: dict[tuple[int, int], bytes | None]
     """Inodes read: their digest, or None when no other file of that size
@@ -173,14 +175,14 @@ class _Knowledge:
         return ("?", size)
 
 
-def latest_run(conn: sqlite3.Connection, scan_id: int, *, micro: bool = False) -> _Run | None:
+def latest_run(conn: sqlite3.Connection, scan_id: int, *, micro: bool = False) -> Run | None:
     """The latest finished search for duplicates (or for small duplicates)."""
     row = dupes_db.latest_run(conn, scan_id, micro=micro)
     if row is None:
         return None
     options = json.loads(row["options"])
     max_size = options.get("max_size")
-    return _Run(
+    return Run(
         id=row["id"],
         min_size=int(options.get("min_size") or 1),
         max_size=None if max_size is None else int(max_size),
@@ -188,7 +190,7 @@ def latest_run(conn: sqlite3.Connection, scan_id: int, *, micro: bool = False) -
     )
 
 
-def knowledge_of(conn: sqlite3.Connection, scan_id: int, run: _Run) -> _Knowledge:
+def knowledge_of(conn: sqlite3.Connection, scan_id: int, run: Run) -> _Knowledge:
     """Digests of the search, and of the small-files search when there was one."""
     small = latest_run(conn, scan_id, micro=True)
     runs = (run,) if small is None else (run, small)

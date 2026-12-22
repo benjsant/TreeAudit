@@ -17,13 +17,17 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from treeaudit.db import dupes as dupes_db
+from treeaudit.db import nodes as nodes_db
 from treeaudit.db.nodes import Node
 from treeaudit.duplicates.groups import guarded_places, protection_reason
 from treeaudit.parasites.cached import parasite_findings
 from treeaudit.parasites.detect import Finding
+from treeaudit.preview.images import looks_like_image
 from treeaudit.shellcmd import is_displayable
 
 PAGE_SIZE = 200
+GALLERY_PAGE_SIZE = 40
+"""Few per page: a browser holds every decoded photo of the page in memory."""
 MAX_COPIES_SHOWN = 50
 _CHUNK = 500  # SQLite parameters per query, well under its limit
 
@@ -153,6 +157,52 @@ class MarkSource:
                 protection = self.protection(rel_path, kind)
             result[entry_id] = Marks(finding, copies.get(entry_id, 0), protection)
         return result
+
+
+@dataclass(frozen=True, slots=True)
+class FolderView:
+    """One page of a folder's content, with its badges."""
+
+    children: list[Node]
+    marks: dict[int, Marks]
+    total_children: int
+    page: int
+    """The page shown, brought back within ``pages``."""
+    pages: int
+    dupes_run: sqlite3.Row | None
+    image_count: int
+    gallery: bool
+    """Shown as a gallery of its images: asked for, and there are some (D-046)."""
+
+
+def folder_view(
+    conn: sqlite3.Connection,
+    scan_id: int,
+    folder: Node,
+    sort: Sort,
+    *,
+    page: int = 1,
+    gallery: bool = False,
+) -> FolderView:
+    """The content of a folder of an analysis, sorted, one page of it."""
+    nodes = sort_nodes(nodes_db.all_children(conn, scan_id, folder.entry_id), sort)
+    images = [n for n in nodes if looks_like_image(n.kind, n.raw_path, n.size)]
+    gallery = gallery and bool(images)
+    listed, page_size = (images, GALLERY_PAGE_SIZE) if gallery else (nodes, PAGE_SIZE)
+    pages = max(1, -(-len(listed) // page_size))
+    page = min(page, pages)
+    shown = listed[(page - 1) * page_size : page * page_size]
+    source = MarkSource(conn, scan_id)
+    return FolderView(
+        children=shown,
+        marks=source.marks([(n.entry_id, n.raw_path, n.kind) for n in shown]),
+        total_children=len(nodes),
+        page=page,
+        pages=pages,
+        dupes_run=source.dupes_run,
+        image_count=len(images),
+        gallery=gallery,
+    )
 
 
 # --- details of one entry ------------------------------------------------------------

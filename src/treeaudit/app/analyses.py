@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 
 from treeaudit.app.errors import ConflictError, NotFoundError
@@ -31,3 +32,24 @@ def final_scan(conn: sqlite3.Connection, scan_id: int) -> sqlite3.Row:
     if scan["status"] in ("pending", "running"):
         raise ConflictError("l'analyse n'est pas terminée")
     return scan
+
+
+def path_prefix(config: AppConfig, scan: sqlite3.Row) -> str:
+    """Host path of the analysed root, ending with "/": shown before relative paths."""
+    return root_display(config, scan).rstrip("/") + "/"
+
+
+def analysis_where(config: AppConfig, scan: sqlite3.Row) -> str:
+    """Where an analysis was made, as the user knows it: the disk or folder and
+    the sub-folder (an unknown root keeps its identifier)."""
+    root = config.get_root(scan["root_id"])
+    shown = root.shown_path.rstrip("/") if root is not None else f"« {scan['root_id']} »"
+    return f"{shown}/{scan['subpath']}" if scan["subpath"] else shown
+
+
+def analysis_title(config: AppConfig, scan: sqlite3.Row) -> str:
+    """Short name of what was analysed: the folder name, as the user knows it."""
+    shown = root_display(config, scan).rstrip("/")
+    if scan["subpath"]:
+        shown = f"{shown}/{scan['subpath']}"
+    return os.path.basename(shown) or shown or str(scan["root_id"])
