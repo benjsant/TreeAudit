@@ -1,9 +1,13 @@
 TreeAudit trie et explique le contenu de tes disques, **sans jamais rien supprimer ni modifier**. Il tourne sur ta machine, sans Internet.
 
-## Nouveau dans la 1.0.0-rc.5
+## Nouveau dans la 1.0.0-rc.6
+
+- **Clé btrfs retirée en pleine lecture** : TreeAudit s'arrête aussitôt (« dossier indisponible ») au lieu de continuer fichier par fichier. Une clé btrfs retirée reste montée « sans disque » ; TreeAudit le voit maintenant. Essayé avec une vraie clé, en btrfs et en NTFS.
+- **Relancer une recherche sur un disque absent** explique pourquoi c'est impossible, en français : rebrancher le disque, ou refaire une analyse.
+
+## Déjà dans la 1.0.0-rc.5
 
 La rc.4 n'a pas été publiée : ses nouveautés sont ici.
-
 
 - **Disque débranché pendant une recherche de doublons ou la lecture des dates** : TreeAudit s'arrête aussitôt et le dit (« dossier indisponible »), au lieu de marquer chaque fichier restant comme illisible. Ce qui est déjà lu est gardé ; une fois le disque rebranché, la lecture reprend sans relire.
 - **Les tâches mènent à leur résultat** : une tâche très courte (dates déjà lues, petit dossier) ouvre son résultat d'elle-même ; une tâche qui échoue reste à l'écran avec sa cause. Son bouton s'appelle « Voir le résultat », qu'il mène au bilan d'une analyse, aux doublons ou à Ranger.
