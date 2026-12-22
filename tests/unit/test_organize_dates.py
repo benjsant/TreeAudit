@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime
 
 import pytest
 
-from treeaudit.organize.plan import MODIFIED, NAME, TAKEN, _name_year, photo_date
+from treeaudit.organize.dates import MODIFIED, NAME, TAKEN, _name_year, photo_date
 
 
 def ns(year: int) -> int:

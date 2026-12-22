@@ -15,7 +15,8 @@ from dataclasses import dataclass
 from itertools import combinations
 
 from tools.subfolder_bench.cases import SubfolderCase
-from treeaudit.organize.plan import Move, clean_folder_name
+from treeaudit.organize.adjustments import clean_folder_name
+from treeaudit.organize.plan import Move
 from treeaudit.organize.subfolders import Suggestions, is_generic_name, propose
 
 

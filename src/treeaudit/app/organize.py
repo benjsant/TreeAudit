@@ -5,7 +5,7 @@ preview of the result. Nothing is changed; the scripts are written apart.
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from treeaudit.app import formats
@@ -17,6 +17,7 @@ from treeaudit.db import photos as photos_db
 from treeaudit.db.nodes import Node
 from treeaudit.organize import plan as organize_plan
 from treeaudit.organize import subfolders
+from treeaudit.organize.adjustments import AdjustmentError, Adjustments
 from treeaudit.organize.subfolders import NO_SUBFOLDERS
 from treeaudit.photos import exif
 from treeaudit.shellcmd import host_path, safe_root
@@ -86,7 +87,7 @@ def organize_view(
     config: AppConfig,
     scan: sqlite3.Row,
     folder: Node,
-    params: Iterable[tuple[str, str]],
+    adjustments: Adjustments | AdjustmentError,
     *,
     show_all: bool = False,
     propose: str | None = None,
@@ -94,18 +95,19 @@ def organize_view(
 ) -> OrganizeView:
     """The plan for ``folder`` of a finished analysis.
 
-    ``params``: the adjustments (elements left in place, other categories or
-    folder names), checked again before use. ``propose``: the category to
-    propose sub-folders for (D-050). ``unfolded``: the categories the user
-    had unfolded, kept so."""
+    ``adjustments``: the user's (elements left in place, other categories or
+    folder names), or why they were refused: the screen then says so, with
+    no plan. ``propose``: the category to propose sub-folders for (D-050).
+    ``unfolded``: the categories the user had unfolded, kept so."""
     scan_id = scan["id"]
     plan, error = None, None
     photo_dates: photos_db.Counts | None = None
     try:
-        adjustments = organize_plan.adjustments_from_query(params)
+        if isinstance(adjustments, AdjustmentError):
+            raise adjustments
         plan = organize_plan.make_plan(conn, scan_id, folder.entry_id, adjustments)
         photo_dates = photos_db.counts(conn, scan_id, folder.entry_id, extensions=exif.EXTENSIONS)
-    except organize_plan.AdjustmentError as exc:
+    except AdjustmentError as exc:
         error = f"Ajustement refusé : {exc}"
     except organize_plan.PlanTooLargeError:
         error = (

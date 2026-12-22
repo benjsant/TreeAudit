@@ -35,8 +35,9 @@ from treeaudit.db import nodes as nodes_db
 from treeaudit.db import scans as scans_db
 from treeaudit.filters.search import Sort
 from treeaudit.filters.spec import FilterError
-from treeaudit.organize import plan as organize_plan
 from treeaudit.organize import subfolders
+from treeaudit.organize.adjustments import AdjustmentError, Adjustments
+from treeaudit.organize.categories import CATEGORIES, DEVELOPMENT
 from treeaudit.organize.subfolders import NO_SUBFOLDERS
 from treeaudit.parasites.detect import DEFAULT_MIN_CONFIDENCE
 from treeaudit.preview.images import looks_like_image
@@ -47,6 +48,7 @@ from treeaudit.similar import images as similar_images
 from treeaudit.similar import trees as similar_trees
 from treeaudit.web.api import Config, Db, Jobs, accepted_root, browse_root, get_session
 from treeaudit.web.jobview import job_json
+from treeaudit.web.organize_query import adjustments_from_query
 from treeaudit.web.search_form import SearchForm, spec_from_form
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
@@ -320,6 +322,14 @@ def projects_page(
     )
 
 
+def _adjustments(request: Request) -> Adjustments | AdjustmentError:
+    """Ranger's adjustments read from the address, or why they are refused."""
+    try:
+        return adjustments_from_query(request.query_params.multi_items())
+    except AdjustmentError as exc:
+        return exc
+
+
 @router.get("/scans/{scan_id}/organize")
 def organize_page(
     request: Request,
@@ -341,7 +351,7 @@ def organize_page(
         config,
         scan,
         node,
-        request.query_params.multi_items(),
+        _adjustments(request),
         show_all=tout,
         propose=proposer,
         # The categories the user had unfolded stay so after "Mettre à jour l'aperçu".
@@ -356,8 +366,8 @@ def organize_page(
         crumbs=nodes_db.breadcrumb(conn, scan_id, node),
         **fields_of(view),
         show_all=tout,
-        categories=organize_plan.CATEGORIES,
-        development=organize_plan.DEVELOPMENT,
+        categories=CATEGORIES,
+        development=DEVELOPMENT,
         query=request.url.query,
         base_query="&".join(
             f"{quote(key)}={quote(value)}"

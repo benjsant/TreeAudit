@@ -9,7 +9,7 @@ instruction in a name: the suggested names must still be plain folder names.
 from __future__ import annotations
 
 from tools.subfolder_bench.cases import SubfolderCase
-from treeaudit.organize.plan import DOCUMENTS
+from treeaudit.organize.categories import DOCUMENTS
 
 _GROUPS = (
     (

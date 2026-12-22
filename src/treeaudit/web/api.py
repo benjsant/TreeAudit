@@ -30,7 +30,7 @@ from treeaudit.db import scans as scans_db
 from treeaudit.db.connection import connect, from_sqlite_int
 from treeaudit.duplicates.reader import Expected
 from treeaudit.duplicates.runner import expected_root_of
-from treeaudit.organize import plan as organize_plan
+from treeaudit.organize.adjustments import AdjustmentError
 from treeaudit.preview.images import (
     IMAGE_EXTENSIONS,
     MAX_PREVIEW_SIZE,
@@ -44,6 +44,7 @@ from treeaudit.scanner.browse import Listing, list_folders
 from treeaudit.scanner.walker import SubpathError
 from treeaudit.shellcmd import Action, is_displayable
 from treeaudit.web.jobview import job_json
+from treeaudit.web.organize_query import adjustments_from_query
 
 RootId = Annotated[str, Field(pattern=f"^{ROOT_ID_PATTERN.pattern}$")]
 MAX_SELECTION = 100_000
@@ -205,8 +206,8 @@ def start_photo_dates(scan_id: int, body: PhotoDatesStart, jobs: Jobs, conn: Db)
         if key not in ("dir", "tout", "proposer")
     ]
     try:
-        organize_plan.adjustments_from_query(pairs)
-    except organize_plan.AdjustmentError as exc:
+        adjustments_from_query(pairs)
+    except AdjustmentError as exc:
         raise HTTPException(422, f"Ajustement refusé : {exc}") from exc
     back = urlencode([("dir", str(body.dir)), *pairs])
     try:

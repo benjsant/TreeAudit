@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from treeaudit.organize.plan import DOCUMENTS, MUSIC, PHOTOS
+from treeaudit.organize.categories import DOCUMENTS, MUSIC, PHOTOS
 
 
 @dataclass(frozen=True, slots=True)

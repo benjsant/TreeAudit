@@ -25,16 +25,13 @@ from treeaudit.db.connection import connect
 from treeaudit.duplicates.groups import load_groups
 from treeaudit.filters.search import Sort, search
 from treeaudit.filters.spec import FilterError, compile_filter, describe
-from treeaudit.organize.plan import (
-    AdjustmentError,
-    PlanTooLargeError,
-    adjustments_from_query,
-    make_plan,
-)
+from treeaudit.organize.adjustments import AdjustmentError
+from treeaudit.organize.plan import PlanTooLargeError, make_plan
 from treeaudit.organize.script import tidy_script, undo_script
 from treeaudit.parasites.cached import parasite_findings
 from treeaudit.shellcmd import host_path, safe_root
 from treeaudit.web.api import Config, Db
+from treeaudit.web.organize_query import adjustments_from_query
 from treeaudit.web.search_form import SearchForm, spec_from_form
 
 router = APIRouter(prefix="/export")

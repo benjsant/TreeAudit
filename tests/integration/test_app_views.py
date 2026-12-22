@@ -20,7 +20,8 @@ from treeaudit.db.connection import connect
 from treeaudit.duplicates.runner import DupOptions, run_duplicates
 from treeaudit.filters.search import Sort
 from treeaudit.filters.spec import FilterError, FilterSpec
-from treeaudit.organize.plan import PHOTOS
+from treeaudit.organize.adjustments import AdjustmentError, Adjustments
+from treeaudit.organize.categories import PHOTOS
 from treeaudit.projects.detect import PROJECT
 from treeaudit.roots.mountinfo import MountTable
 from treeaudit.roots.registry import RootStatus
@@ -143,13 +144,15 @@ def test_organize_view(setup: tuple[Session, sqlite3.Connection]) -> None:
     scan = conn.execute("SELECT * FROM scan WHERE id = 1").fetchone()
     root = nodes_db.start_node(conn, 1)
     assert root is not None
-    view = organize.organize_view(conn, session.config, scan, root, [], propose=PHOTOS)
+    view = organize.organize_view(conn, session.config, scan, root, Adjustments(), propose=PHOTOS)
     assert view.error is None and view.plan is not None
     assert view.folder == DISPLAY and view.scripts_possible
     assert PHOTOS in view.by_category and PHOTOS in view.unfolded
-    refused = organize.organize_view(conn, session.config, scan, root, [("exclure", "x")])
+    refused = organize.organize_view(
+        conn, session.config, scan, root, AdjustmentError("élément inconnu")
+    )
     assert refused.plan is None and refused.error is not None
-    assert refused.error.startswith("Ajustement refusé : ")
+    assert refused.error == "Ajustement refusé : élément inconnu"
 
 
 def _entry(conn: sqlite3.Connection, rel_path: bytes) -> int:

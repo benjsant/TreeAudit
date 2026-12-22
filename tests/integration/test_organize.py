@@ -16,11 +16,13 @@ import pytest
 from treeaudit.core.config import AppConfig, RootConfig
 from treeaudit.db.connection import connect
 from treeaudit.organize import subfolders
-from treeaudit.organize.plan import DESTINATION, Plan, adjustments_from_query, make_plan
+from treeaudit.organize.adjustments import DESTINATION
+from treeaudit.organize.plan import Plan, make_plan
 from treeaudit.organize.script import tidy_script, undo_script
 from treeaudit.photos.runner import execute_photo_dates
 from treeaudit.roots.mountinfo import MountTable
 from treeaudit.scanner.runner import ScanRequest, execute_scan
+from treeaudit.web.organize_query import adjustments_from_query
 
 PHOTO_TIME = 1_563_000_000  # July 2019
 
@@ -313,7 +315,7 @@ def test_icons_and_vector_images_go_to_graphics_without_a_year(
 
 def test_graphics_are_not_development() -> None:
     """Graphics may be the user's own work: the development shortcut leaves them."""
-    from treeaudit.organize.plan import CATEGORIES, DEVELOPMENT, GRAPHICS, category_of
+    from treeaudit.organize.categories import CATEGORIES, DEVELOPMENT, GRAPHICS, category_of
 
     assert GRAPHICS in CATEGORIES and GRAPHICS not in DEVELOPMENT
     assert category_of("svg") == GRAPHICS and category_of("jpg") == "Photos"
@@ -391,14 +393,14 @@ def test_walking_down_uses_the_parent_index() -> None:
     ["a/b", "..", ".", ".cache", "-rf", "x" * 61, "a\nb", "a\\b", "  ", "nul\x00"],
 )
 def test_folder_names_are_checked(name: str) -> None:
-    from treeaudit.organize.plan import AdjustmentError, adjustments_from_query
+    from treeaudit.organize.adjustments import AdjustmentError
 
     with pytest.raises(AdjustmentError):
         adjustments_from_query([("nom_Photos", name)] if name.strip() else [("destination", "/")])
 
 
 def test_adjustments_from_the_query_string() -> None:
-    from treeaudit.organize.plan import AdjustmentError, adjustments_from_query
+    from treeaudit.organize.adjustments import AdjustmentError
 
     adjust = adjustments_from_query(
         [
@@ -430,7 +432,8 @@ def test_adjustments_from_the_query_string() -> None:
 def test_adjusted_plan_and_scripts(
     tmp_path: Path, messy: Path, data_disk_table: Callable[..., MountTable]
 ) -> None:
-    from treeaudit.organize.plan import EXCLUDED, Adjustments
+    from treeaudit.organize.adjustments import Adjustments
+    from treeaudit.organize.plan import EXCLUDED
 
     plan, scan_id = scan_and_plan(tmp_path, messy, data_disk_table)
     ids = {move.source: move.entry_id for move in plan.moves}
@@ -476,7 +479,7 @@ def test_a_folder_without_photos_put_in_photos_gets_no_year(
 ) -> None:
     """A project or a folder of documents put in Photos or Videos by the user
     has no year to go by: it goes into the category itself (it crashed)."""
-    from treeaudit.organize.plan import Adjustments
+    from treeaudit.organize.adjustments import Adjustments
 
     plan, scan_id = scan_and_plan(tmp_path, messy, data_disk_table)
     ids = {move.source: move.entry_id for move in plan.moves}
@@ -577,7 +580,6 @@ def test_a_backup_with_a_loose_requirements_txt_is_not_moved_whole(
 def _tidy_then_undo(
     tmp_path: Path, root: Path, data_disk_table: Callable[..., MountTable], **adjust: str
 ) -> tuple[Plan, subprocess.CompletedProcess[str], subprocess.CompletedProcess[str]]:
-    from treeaudit.organize.plan import adjustments_from_query
 
     config = AppConfig(
         data_dir=str(tmp_path / "data"), roots=(RootConfig(id="r", path=str(root), label="r"),)
@@ -623,7 +625,7 @@ def test_a_link_named_like_the_destination_never_leads_outside(
 def test_a_chosen_destination_that_is_not_a_folder_is_refused(
     tmp_path: Path, data_disk_table: Callable[..., MountTable]
 ) -> None:
-    from treeaudit.organize.plan import AdjustmentError
+    from treeaudit.organize.adjustments import AdjustmentError
 
     root = tmp_path / "root"
     touch(root / "facture.pdf", b"f")
@@ -689,12 +691,8 @@ def test_a_folder_renamed_to_avoid_a_clash_keeps_its_dots(
 
 
 def test_the_categories_to_tidy_come_from_the_query() -> None:
-    from treeaudit.organize.plan import (
-        CATEGORIES,
-        DEVELOPMENT,
-        AdjustmentError,
-        adjustments_from_query,
-    )
+    from treeaudit.organize.adjustments import AdjustmentError
+    from treeaudit.organize.categories import CATEGORIES, DEVELOPMENT
 
     assert adjustments_from_query([]).only is None
     dev = [("choix", "1")] + [("ranger", c) for c in sorted(DEVELOPMENT)]
@@ -712,7 +710,7 @@ def test_only_development_and_software_are_tidied(
 ) -> None:
     """The personal files stay where they are, even in a mixed folder; the
     scripts move exactly what the preview shows, and the undo restores it."""
-    from treeaudit.organize.plan import DEVELOPMENT, adjustments_from_query
+    from treeaudit.organize.categories import DEVELOPMENT
 
     root = tmp_path / "disque"
     touch(root / "Téléchargements" / "setup.exe", b"MZ installer")
@@ -826,3 +824,30 @@ def test_a_code_folder_without_a_marker_moves_whole(
     moves = {move.source: move for move in plan.moves}
     assert moves["Bureau/agent_ia"].reason == "projet, déplacé en entier"
     assert not any(source.startswith("Bureau/agent_ia/") for source in moves)
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"categories": {1: "Bazar"}}, "catégorie inconnue : Bazar"),
+        ({"only": frozenset({"Bazar"})}, "catégorie inconnue : Bazar"),
+        ({"names": {"Bazar": "Images"}}, "nom de dossier refusé : Images"),
+        ({"names": {"Photos": "../Images"}}, "nom de dossier refusé : ../Images"),
+        ({"names": {"Photos": " Images "}}, "nom de dossier refusé :  Images "),
+        ({"subfolders": {1: ".cache"}}, "nom de sous-dossier refusé : .cache"),
+        ({"destination": "a/b"}, "nom de dossier refusé : a/b"),
+        ({"destination": "-rf"}, "nom de dossier refusé : -rf"),
+        ({"excluded": frozenset(range(100_001))}, "trop d'ajustements"),
+    ],
+)
+def test_adjustments_are_checked_however_they_are_built(
+    changes: dict[str, object], message: str
+) -> None:
+    """A window builds the adjustments itself, without the web's parser:
+    they are checked all the same (D-075)."""
+    from treeaudit.organize.adjustments import AdjustmentError, Adjustments
+
+    with pytest.raises(AdjustmentError) as refused:
+        Adjustments(**changes)  # type: ignore[arg-type]
+    assert str(refused.value) == message
+    assert Adjustments(names={"Photos": "Images"}, destination="Rangé (2)").any

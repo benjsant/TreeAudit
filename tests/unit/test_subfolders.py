@@ -9,7 +9,9 @@ import pytest
 
 from tools.subfolder_bench.cases import HELDOUT_CASES
 from tools.subfolder_bench.scoring import run_rules_bench
-from treeaudit.organize.plan import DOCUMENTS, MUSIC, PHOTOS, Move, clean_folder_name
+from treeaudit.organize.adjustments import clean_folder_name
+from treeaudit.organize.categories import DOCUMENTS, MUSIC, PHOTOS
+from treeaudit.organize.plan import Move
 from treeaudit.organize.subfolders import (
     MAX_SUBFOLDERS,
     _splitter,

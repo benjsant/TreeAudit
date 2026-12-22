@@ -29,17 +29,10 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 
-from treeaudit.organize.plan import (
-    CATEGORIES,
-    MUSIC,
-    PHOTOS,
-    PROJECTS,
-    SOFTWARE,
-    VIDEOS,
-    Move,
-    clean_folder_name,
-    name_date,
-)
+from treeaudit.organize.adjustments import clean_folder_name
+from treeaudit.organize.categories import CATEGORIES, MUSIC, PHOTOS, PROJECTS, SOFTWARE, VIDEOS
+from treeaudit.organize.dates import name_date
+from treeaudit.organize.plan import Move
 
 MAX_SUBFOLDERS = 30
 NO_SUBFOLDERS = frozenset({PROJECTS, SOFTWARE})
