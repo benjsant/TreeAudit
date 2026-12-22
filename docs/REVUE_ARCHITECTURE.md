@@ -1,6 +1,8 @@
-# Relecture complète avant l'application de bureau (décembre 2026)
+# Relecture complète de l'architecture (décembre 2026)
 
-Brouillon de travail, rempli au fil de la relecture. But : tout remettre « dans le bon sens » avant de remplacer l'interface web par une application PySide6 (décision du mainteneur, 2026-12-22 ; version web gelée sur la branche `archive/web-v1`).
+Brouillon de travail, rempli au fil de la relecture. But de départ : tout remettre « dans le bon sens » avant de remplacer l'interface web par une application PySide6 (décision du mainteneur, 2026-12-22 ; version web gelée sur la branche `archive/web-v1`).
+
+**Mise à jour du 2026-12-22 (D-076)** : l'application de bureau est abandonnée après la phase A ; les phases B et C plus bas n'auront pas lieu, et la conception proposée reste dans [CONCEPTION_BUREAU.md](CONCEPTION_BUREAU.md) comme trace. La version web reste l'interface, et `main` en est la suite : la phase A lui a donné une couche `app/` plus nette sans rien changer à ce qu'elle affiche. Les remarques sur la fenêtre ci-dessous sont gardées pour mémoire.
 
 Cible visée, à valider :
 
@@ -103,7 +105,7 @@ L'interface web continue de marcher, toute la suite de tests passe à chaque ét
 - **Ce que la fenêtre devra faire elle-même** : appeler `app/` (dans le processus moteur, phase B), montrer les textes en `Qt.PlainText`, enregistrer les exports (décision de la phase B).
 - **Pas encore vérifié** : une sonde du bac à sable et un essai de l'AppImage après ces changements (aucun ne touche au bac à sable ; à faire avant toute nouvelle rc).
 
-### B. Décisions à écrire avant la première ligne de Qt
+### B. Décisions à écrire avant la première ligne de Qt (abandonné, D-076)
 
 - Deux processus par `fork` (règle 2), échanges par `socketpair` (format des messages, progression, annulation), moteur enfermé **sans réseau**.
 - Décodage des images dans un processus à part (D-069).
@@ -112,6 +114,6 @@ L'interface web continue de marcher, toute la suite de tests passe à chaque ét
 - PySide6 dans `DEPENDENCIES.md` (licence LGPL, poids de l'AppImage), et ce qui part : FastAPI, Uvicorn, Jinja2, `gateway.py`.
 - Textes en `Qt.PlainText` partout, vérifié par un test.
 
-### C. Prototype
+### C. Prototype (abandonné, D-076)
 
 Fork, moteur enfermé, petite fenêtre qui liste les analyses et en lance une avec sa progression ; sonde du bac à sable sur l'hôte ; poids de l'AppImage mesuré. Puis les écrans un par un ; l'interface web retirée à la fin (elle reste sur `archive/web-v1`).

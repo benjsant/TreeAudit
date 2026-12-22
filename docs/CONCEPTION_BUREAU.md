@@ -1,6 +1,8 @@
 # Application de bureau : conception (phase B, proposition)
 
-État : **proposition à valider** (2026-12-22). Rien de ce document n'est encore une décision : une fois validé, chaque point devient une entrée datée de [DECISIONS.md](DECISIONS.md), puis le prototype (phase C) le vérifie. Il fait suite à la [relecture de l'architecture](REVUE_ARCHITECTURE.md), dont la phase A a préparé le terrain : tout ce qu'un écran montre ou fait est dans `app/`, sans HTTP ni fenêtre (D-075).
+État : **abandonné** (2026-12-22, D-076). Le mainteneur a renoncé à l'application de bureau ; la version web reste l'interface de TreeAudit. Ce document est gardé comme trace des raisons. Rien n'en a été appliqué.
+
+Proposition d'origine : une fois validé, chaque point devait devenir une entrée datée de [DECISIONS.md](DECISIONS.md), puis le prototype (phase C) le vérifier. Il fait suite à la [relecture de l'architecture](REVUE_ARCHITECTURE.md), dont la phase A a préparé le terrain : tout ce qu'un écran montre ou fait est dans `app/`, sans HTTP ni fenêtre (D-075).
 
 ## Ce qui ne change pas
 
