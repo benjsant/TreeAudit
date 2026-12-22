@@ -47,6 +47,18 @@ Un dossier qui contient des images propose **« 🖼️ Galerie »** : les image
 - Aucune copie de tes photos n'est gardée par TreeAudit.
 - Les formats HEIC (iPhone) et RAW ne s'affichent pas : ton navigateur ne sait pas les lire.
 
+## Voir le texte d'un fichier
+
+La fiche d'un fichier texte (notes, `.txt`, `.md`, `.log`, `.csv`, `.json`, code, configuration, fichier sans extension…) propose **« 📄 Voir le texte »**. TreeAudit montre alors le **début du fichier**, en lecture seule.
+
+- **64 Kio au plus**, même pour un fichier de plusieurs Go : la page dit si la suite n'est pas montrée.
+- Le fichier n'est lu **que quand tu cliques**, sur le disque, tel que l'analyse l'a vu. S'il a été modifié ou déplacé depuis, il n'est pas montré.
+- Un fichier **binaire** (programme, base de données…) est refusé : « fichier binaire : pas de texte à montrer ».
+- Encodage : UTF-8, sinon Windows-1252 pour les vieux fichiers. Dans ce cas, la page le signale : des lettres accentuées peuvent être fausses.
+- Le texte est montré **tel quel, sans rien interpréter** : une balise HTML reste du texte. Les caractères invisibles ou piégés (séquences de terminal, inversion du sens d'écriture) sont écrits en clair, par exemple `\x1b` ou `\u202e`.
+- Pour un fichier dont le nom est souvent celui d'un **secret** (`.env`, `id_rsa`, `*.pem`, `*.key`, `.netrc`…), TreeAudit demande d'abord : « Ce fichier contient peut-être un mot de passe ou une clé ». Il ne reconnaît pas un `mdp.txt` : sois prudent avec ce que tu ouvres si quelqu'un voit ton écran.
+- Rien n'est gardé ni envoyé : ni copie, ni cache, ni journal. Les dossiers privés de ton dossier personnel (`.ssh`, mots de passe du navigateur…) ne sont jamais lus.
+
 ## Chercher
 
 La recherche du bilan trouve les éléments dont le **nom contient** un mot. **« Recherche avancée »** ajoute l'extension, la taille minimale ou maximale, le type, le nom exact, un motif de nom (`*.py`) ou de chemin (`projets/**/*.py`), et une expression régulière sur le nom ou le chemin. Les résultats se trient par taille, nom ou date.

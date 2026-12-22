@@ -16,6 +16,7 @@
   <label class="option"><input type="checkbox" data-basket-item value="{{ entry.entry_id }}"> <span>Dans le panier</span></label>
   {% endif %}
   {% if entry.kind == "dir" %}<a class="button small" href="/scans/{{ scan.id }}/space?dir={{ entry.entry_id }}">📂 Ouvrir dans l'explorateur</a>{% endif %}
+  {% if text %}<a class="button small" href="/scans/{{ scan.id }}/entries/{{ entry.entry_id }}/text">📄 Voir le texte</a>{% endif %}
   {% if entry.kind == "dir" and archive.enabled %}
   <button type="button" class="button small" data-start-archive data-endpoint="/api/scans/{{ scan.id }}/entries/{{ entry.entry_id }}/archive" data-name="{{ title if entry.depth == 0 else entry.name }}" data-where="{{ archive.where }}">🗜️ Archiver ce dossier</button>
   <p class="error-text" data-error role="alert" hidden></p>

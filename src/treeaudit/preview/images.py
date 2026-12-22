@@ -10,31 +10,27 @@ served. Files inside private folders are never read.
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 
 from treeaudit.db.scans import extension_of
-from treeaudit.duplicates.reader import (
-    Expected,
-    FileChangedError,
-    RootChangedError,
-    TreeReader,
-    check_unchanged,
-)
+from treeaudit.duplicates.reader import Expected
+from treeaudit.preview.reading import PreviewError, RootUnavailableError, inside, read_start
+
+__all__ = [
+    "IMAGE_EXTENSIONS",
+    "MAX_PREVIEW_SIZE",
+    "Image",
+    "PreviewError",
+    "RootUnavailableError",
+    "looks_like_image",
+    "previewable",
+    "read_image",
+    "sniff",
+]
 
 MAX_PREVIEW_SIZE = 20 * 1024 * 1024
 """Bigger images are not previewed: the whole file is held in memory."""
 IMAGE_EXTENSIONS = frozenset({"jpg", "jpeg", "jpe", "png", "gif", "webp", "bmp", "avif"})
-_CHUNK = 1024 * 1024
-
-
-class PreviewError(Exception):
-    """No preview for this file; the message says why, in French."""
-
-
-class RootUnavailableError(PreviewError):
-    """The analysed folder itself cannot be opened or was replaced (a disk
-    unplugged): no file of it can be read now, not only this one."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,10 +73,6 @@ def looks_like_image(kind: str, rel_path: bytes, size: int | None) -> bool:
     return previewable(kind, extension_of(rel_path.rpartition(b"/")[2]), size)
 
 
-def _inside(rel_path: bytes, folders: frozenset[bytes]) -> bool:
-    return any(rel_path == f or rel_path.startswith(f + b"/") for f in folders)
-
-
 def read_image(
     root_path: str,
     expected_root: tuple[int, int],
@@ -90,40 +82,18 @@ def read_image(
     private_paths: frozenset[bytes] = frozenset(),
 ) -> Image:
     """The image at ``rel_path`` of the root, exactly as the analysis saw it."""
-    if _inside(rel_path, private_paths):
+    if inside(rel_path, private_paths):
         raise PreviewError("dossier privé : jamais lu")
     if not 0 < expected.size <= MAX_PREVIEW_SIZE:
         raise PreviewError("image trop grande pour un aperçu")
-    reader = TreeReader(root_path, expected_root)
-    try:
-        reader.__enter__()
-    except (RootChangedError, OSError) as exc:
-        raise RootUnavailableError(
-            "dossier analysé introuvable ou remplacé : disque débranché ?"
-        ) from exc
-    try:
-        fd = reader.open_file(rel_path, expected)
-        try:
-            parts: list[bytes] = []
-            remaining = expected.size
-            while remaining > 0:
-                chunk = os.read(fd, min(_CHUNK, remaining))
-                if not chunk:
-                    break
-                parts.append(chunk)
-                remaining -= len(chunk)
-            check_unchanged(fd, expected)
-        finally:
-            os.close(fd)
-    except (RootChangedError, FileChangedError) as exc:
-        raise PreviewError("fichier modifié depuis l'analyse : relance une analyse") from exc
-    except OSError as exc:
-        raise PreviewError("fichier illisible ou déplacé depuis l'analyse") from exc
-    finally:
-        reader.__exit__(None, None, None)
-    content = b"".join(parts)
-    if remaining or len(content) != expected.size:
-        raise PreviewError("fichier modifié pendant la lecture")
+    content = read_start(
+        root_path,
+        expected_root,
+        rel_path,
+        expected,
+        MAX_PREVIEW_SIZE,
+        private_paths=private_paths,
+    )
     media_type = sniff(content[:32])
     if media_type is None:
         raise PreviewError("ce fichier n'est pas une image reconnue")

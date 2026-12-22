@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% from "paths.html" import full_path %}
+{% block title %}{{ entry.name }} · texte · {{ title }}{% endblock %}
+{% block content %}
+<p class="back"><a href="/scans/{{ scan.id }}/entries/{{ entry.entry_id }}">← Retour à la fiche</a></p>
+<h1>📄 <span class="path">{{ entry.name }}</span></h1>
+<p class="muted small">{{ full_path(prefix, entry.rel_path_display) }}</p>
+
+{% if secret and not content and not refusal %}
+<section class="notice warn" role="alert">
+  <p><strong>Ce fichier contient peut-être un mot de passe ou une clé.</strong> Son nom est souvent celui d'un fichier secret.</p>
+  <p>Son texte s'afficherait en clair : vérifie que personne ne voit ton écran et que tu ne le partages pas. Rien n'est gardé ni envoyé, mais les extensions de ton navigateur qui lisent toutes les pages pourraient le lire.</p>
+  <p><a class="button small" href="/scans/{{ scan.id }}/entries/{{ entry.entry_id }}/text?confirme=1">Afficher quand même</a>
+     <a class="button small" href="/scans/{{ scan.id }}/entries/{{ entry.entry_id }}">Ne pas l'afficher</a></p>
+</section>
+{% elif refusal %}
+<p class="notice error" role="alert">Texte impossible à montrer : {{ refusal }}.</p>
+{% elif content %}
+<p class="muted small">
+  {% if content.truncated %}Début du fichier seulement : {{ content.shown_bytes | size }} sur {{ content.total_bytes | size }}. La suite n'est pas lue.{% else %}Fichier entier ({{ content.total_bytes | size }}).{% endif %}
+  Encodage : {{ content.encoding }}{% if content.encoding != "UTF-8" %} (supposé : des lettres accentuées peuvent être fausses){% endif %}.
+  Lu sur le disque à l'instant, tel que l'analyse l'a vu ; les caractères de contrôle sont écrits en clair (<code>\x1b</code>, <code>\u202e</code>).
+</p>
+{# Escaped here, then kept out of the finalize hook (pages._shown) that writes every
+   newline out: the text already shows its control characters, newline and tab aside. #}
+<pre class="text-view" translate="no">{{ content.text | e }}</pre>
+{% if content.truncated %}<p class="muted small">… la suite du fichier n'est pas affichée ({{ limit | size }} au plus).</p>{% endif %}
+{% endif %}
+{% endblock %}

@@ -42,7 +42,7 @@ La sécurité repose d'abord sur le **confinement des accès**, vérifié par l'
 - **Limite** : le nombre de descripteurs ouverts croît avec la profondeur de l'arborescence. Une profondeur maximale configurable est appliquée ; la dépasser est une erreur signalée (scan `incomplete`).
 
 ## Lecture du contenu (doublons D-015, dates des photos D-071)
-- Le contenu des fichiers n'est lu que pour calculer des empreintes SHA-256 et, pour les photos, lire la date de prise de vue dans leur en-tête EXIF (256 Kio au plus par photo, rien n'est décodé) ; il n'est jamais stocké ni journalisé (test : un contenu reconnaissable n'apparaît dans aucun fichier du dossier de données).
+- Le contenu des fichiers n'est lu que pour calculer des empreintes SHA-256, pour les photos lire la date de prise de vue dans leur en-tête EXIF (256 Kio au plus par photo, rien n'est décodé), et pour les aperçus demandés par l'utilisateur (images D-046, texte D-078) ; il n'est jamais stocké ni journalisé (test : un contenu reconnaissable n'apparaît dans aucun fichier du dossier de données).
 - Chaque fichier est ouvert en redescendant depuis le descripteur de la racine, dossier par dossier, avec `O_NOFOLLOW` ; un lien substitué depuis le scan provoque une erreur, jamais une lecture hors de la racine.
 - Le fichier est ouvert avec `O_NONBLOCK` : une fifo substituée ne peut pas bloquer l'analyse ; il doit être un fichier régulier.
 - Son identité (périphérique, inode, taille, date de modification) doit correspondre au scan avant et après la lecture ; sinon il est exclu des groupes et signalé.
@@ -70,7 +70,7 @@ La sécurité repose d'abord sur le **confinement des accès**, vérifié par l'
 - L'en-tête `Host` est vérifié (protection contre le DNS rebinding).
 - Pas de CORS. Les requêtes qui modifient l'état exigent `Content-Type: application/json` et `X-TreeAudit-Request: 1` (D-018).
 - Les routes désignent une racine par son identifiant, jamais par un chemin absolu. Les entrées sont désignées par leur identifiant dans l'index.
-- Aucune route ne permet de lire un fichier arbitraire. La future visionneuse texte lira uniquement une entrée indexée d'une racine autorisée, avec une taille limitée, et seulement après le contrôle du compte (D-077).
+- Aucune route ne permet de lire un fichier arbitraire. La visionneuse de texte ne lit qu'une entrée indexée d'une racine autorisée, 64 Kio au plus, après le contrôle du compte (D-077, D-078).
 - Les noms de fichiers sont des données non fiables : autoéchappement Jinja2, aucun `innerHTML`, `Content-Security-Policy: default-src 'self'`.
 - Les tâches longues s'exécutent dans un thread de travail annulable ; un seul scan actif à la fois en V1.
 
@@ -125,6 +125,14 @@ Le mode expert a été retiré : TreeAudit ne contient plus d'IA. Si une IA reve
 - Réponse servie avec `Content-Security-Policy: default-src 'none'; sandbox` et `X-Content-Type-Options: nosniff`. Ouverte seule, elle ne peut rien exécuter. Elle n'est jamais mise en cache (`no-store`).
 - Taille plafonnée à 20 Mio : l'image est lue entièrement en mémoire. La galerie montre 40 images par page, chargées à l'affichage, pour ne pas saturer la mémoire du navigateur.
 - Une racine refusée, un fichier hors de l'index, un dossier privé (secrets du dossier personnel) ou une racine qui a changé depuis l'analyse ne donnent aucun aperçu.
+
+## Visionneuse de texte (D-078)
+- Montre le début d'un fichier de l'index, **64 Kio au plus**, lu seulement quand l'utilisateur ouvre la page (la fiche ne lit rien). Lecture par le même chemin que les images (`preview/reading.py`) : `O_NOFOLLOW` à chaque dossier, fichier ordinaire, `O_NONBLOCK`, identité vérifiée avant et après, dossiers privés jamais lus.
+- Un octet nul signale un fichier binaire : refusé. Décodage UTF-8, sinon Windows-1252, signalé comme supposé. Un caractère coupé à la limite est retiré.
+- **Rien n'est interprété** : le texte est rendu dans un `<pre>` par le gabarit, échappé, sous la CSP habituelle, sans JavaScript. Les caractères de contrôle, sauf le saut de ligne et la tabulation, et les marques de sens d'écriture sont écrits en clair (`\x1b`, `\u202e`) : une séquence de terminal ou un texte retourné se voit, il n'agit pas (test avec `</pre><script>` dans le contenu et dans le nom).
+- **Rien n'est gardé** : `no-store`, rien dans l'index, le journal ni le dossier de données (test : un contenu reconnaissable n'apparaît ni dans le journal ni dans aucun fichier de données). Aucun module n'envoie ce contenu ailleurs (`tests/unit/test_architecture.py` : seuls `app/` et `web/` importent `preview/`).
+- **Secrets** : pour un nom souvent donné à un mot de passe ou une clé (`.env`, `id_rsa`, `*.pem`, `*.key`, `.netrc`…), la page demande confirmation avant de lire. C'est une politesse, pas une protection (règle 11) : `mdp.txt` n'est pas reconnu. Une fois affiché, le texte est visible par qui voit l'écran et par les extensions du navigateur autorisées à lire toutes les pages. La traduction automatique est refusée sur le texte (`translate="no"`), pour qu'il ne parte pas chez un service de traduction.
+- Seul le compte qui a lancé TreeAudit peut ouvrir la page, en natif (D-077). En Docker, ce contrôle n'existe pas.
 
 ## Images ressemblantes (D-069)
 - Le serveur ne décode toujours aucune image. La page demande chaque image par la route d'aperçu, avec les mêmes contrôles, la décode dans le navigateur et renvoie seulement une **empreinte** (32 octets) et une **vignette en gris** (32 × 32 octets), ou la raison d'un échec.

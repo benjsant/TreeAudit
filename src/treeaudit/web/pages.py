@@ -25,7 +25,7 @@ from fastapi.responses import HTMLResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from treeaudit import __version__
-from treeaudit.app import explorer, formats, organize, views
+from treeaudit.app import explorer, formats, organize, previews, views
 from treeaudit.app.analyses import analysis_title, path_prefix, root_display
 from treeaudit.app.session import browse_root
 from treeaudit.archive.listing import list_archives
@@ -41,12 +41,13 @@ from treeaudit.organize.categories import CATEGORIES, DEVELOPMENT
 from treeaudit.organize.subfolders import NO_SUBFOLDERS
 from treeaudit.parasites.detect import DEFAULT_MIN_CONFIDENCE
 from treeaudit.preview.images import looks_like_image
+from treeaudit.preview.text import TEXT_LIMIT, TextStart, looks_secret, offers_text
 from treeaudit.projects.detect import PROJECT, SOFTWARE
 from treeaudit.scanner.walker import SubpathError, parse_subpath
 from treeaudit.shellcmd import is_displayable, visible
 from treeaudit.similar import images as similar_images
 from treeaudit.similar import trees as similar_trees
-from treeaudit.web.api import Config, Db, Jobs, accepted_root, get_session
+from treeaudit.web.api import Config, Db, Jobs, accepted_root, answered, get_session
 from treeaudit.web.jobview import job_json
 from treeaudit.web.organize_query import adjustments_or_refusal
 from treeaudit.web.search_form import SearchForm, spec_from_form
@@ -285,7 +286,53 @@ def entry_page(request: Request, scan_id: int, entry_id: int, conn: Db, config: 
         crumbs=nodes_db.breadcrumb(conn, scan_id, parent) if parent is not None else [],
         dupes_run=dupes_db.latest_run(conn, scan_id, micro=False),
         image=looks_like_image(details.kind, details.rel_path, details.size),
+        text=offers_text(details.kind, details.rel_path.rpartition(b"/")[2], details.size),
         sparse=details.kind == "file" and is_sparse(details.size, details.allocated_size),
+    )
+
+
+@router.get("/scans/{scan_id}/entries/{entry_id}/text")
+def text_page(
+    request: Request,
+    scan_id: int,
+    entry_id: int,
+    conn: Db,
+    config: Config,
+    confirme: Annotated[int, Query(ge=0, le=1)] = 0,
+) -> Response:
+    """The start of a text file (D-078), read now, shown as plain text. A name
+    often given to a password or key file is shown only once confirmed."""
+    scan = _scan_or_404(conn, scan_id)
+    details = explorer.entry_details(conn, scan_id, entry_id)
+    if details is None:
+        raise HTTPException(404, "Cet élément n'existe pas dans cette analyse.")
+    name = details.rel_path.rpartition(b"/")[2]
+    if not offers_text(details.kind, name, details.size):
+        raise HTTPException(422, "Pas de texte à montrer pour cet élément.")
+    secret = looks_secret(name)
+    content: TextStart | None = None
+    refusal: str | None = None
+    status = 200
+    if not secret or confirme:
+        try:
+            with answered():
+                content = previews.entry_text(get_session(request), conn, scan_id, entry_id)
+        except HTTPException as exc:
+            if exc.status_code not in (409, 503):
+                raise
+            refusal, status = str(exc.detail), exc.status_code
+    return render(
+        request,
+        "text.html",
+        status,
+        scan=scan,
+        title=analysis_title(config, scan),
+        entry=details,
+        prefix=path_prefix(config, scan),
+        secret=secret,
+        content=content,
+        refusal=refusal,
+        limit=TEXT_LIMIT,
     )
 
 

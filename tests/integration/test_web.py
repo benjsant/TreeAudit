@@ -1992,3 +1992,26 @@ def test_the_reading_goes_back_to_ranger_with_its_adjustments(
     )
     refused = client.post(url, json={"dir": folder, "query": "ranger=Inconnue"}, headers=CSRF)
     assert refused.status_code == 422 and "Ajustement refusé" in refused.json()["detail"]
+
+
+def test_the_text_viewer_escapes_hostile_names_and_content(
+    client: TestClient, root: Path, tmp_path: Path
+) -> None:
+    """D-078: a hostile name and a hostile content stay text on the viewer page."""
+    import sqlite3
+    from contextlib import closing
+
+    touch(root / XSS_DIR / f"{XSS}.txt", f"{XSS}\n</pre><script>alert(3)</script>\n".encode())
+    scan_id = run_job(client, "/api/scans", {"root_id": "main", "subpath": ""})["scan_id"]
+    with closing(sqlite3.connect(tmp_path / "data" / "treeaudit.sqlite3")) as conn:
+        (entry_id,) = conn.execute(
+            "SELECT entry_id FROM entry WHERE scan_id = ? AND rel_path = ?",
+            (scan_id, f"{XSS_DIR}/{XSS}.txt".encode()),
+        ).fetchone()
+    fiche = client.get(f"/scans/{scan_id}/entries/{entry_id}").text
+    assert f'href="/scans/{scan_id}/entries/{entry_id}/text"' in fiche
+    response = client.get(f"/scans/{scan_id}/entries/{entry_id}/text")
+    assert response.status_code == 200
+    assert_safe_html(response.text)
+    assert "&lt;/pre&gt;&lt;script&gt;alert(3)&lt;/script&gt;" in response.text
+    assert XSS not in response.text and XSS_DIR not in response.text

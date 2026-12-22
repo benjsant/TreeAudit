@@ -1,9 +1,10 @@
-"""The original bytes of an image of an analysis, read safely to be shown
-(D-046): never through a link, never another file than the one indexed."""
+"""The start of an indexed file, read safely to be shown: an image (D-046) or
+a text (D-078); never through a link, never another file than the one indexed."""
 
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
 
 from treeaudit.app.errors import (
     AppError,
@@ -17,17 +18,21 @@ from treeaudit.db import scans as scans_db
 from treeaudit.db.connection import from_sqlite_int
 from treeaudit.duplicates.reader import Expected
 from treeaudit.duplicates.runner import expected_root_of
-from treeaudit.preview.images import (
-    Image,
-    PreviewError,
-    RootUnavailableError,
-    previewable,
-    read_image,
-)
+from treeaudit.preview.images import Image, previewable, read_image
+from treeaudit.preview.reading import PreviewError, RootUnavailableError
+from treeaudit.preview.text import TextStart, offers_text, read_text
 
 
-def entry_image(session: Session, conn: sqlite3.Connection, scan_id: int, entry_id: int) -> Image:
-    """An image of the analysis, as it is on the disk now if it did not change.
+def _read_entry[T](
+    session: Session,
+    conn: sqlite3.Connection,
+    scan_id: int,
+    entry_id: int,
+    offered: Callable[[sqlite3.Row], bool],
+    refusal: str,
+    read: Callable[..., T],
+) -> T:
+    """Find the entry, check its root, then ``read`` it.
 
     The whole folder unavailable (disk unplugged, refused, changed) is
     UnavailableError, one file ConflictError: the similar images screen stops
@@ -42,8 +47,8 @@ def entry_image(session: Session, conn: sqlite3.Connection, scan_id: int, entry_
     ).fetchone()
     if row is None:
         raise NotFoundError("élément inconnu")
-    if not previewable(row["kind"], row["extension"], row["size"]):
-        raise InvalidRequestError("pas d'aperçu pour cet élément")
+    if not offered(row):
+        raise InvalidRequestError(refusal)
     try:
         root = session.accepted_root(scan["root_id"]).root
     except AppError as exc:
@@ -57,7 +62,7 @@ def entry_image(session: Session, conn: sqlite3.Connection, scan_id: int, entry_
         mtime_ns=row["mtime_ns"],
     )
     try:
-        return read_image(
+        return read(
             root.path,
             expected_root_of(conn, scan, root.path),
             bytes(row["rel_path"]),
@@ -68,3 +73,33 @@ def entry_image(session: Session, conn: sqlite3.Connection, scan_id: int, entry_
         raise UnavailableError(f"dossier indisponible : {exc}") from exc
     except (PreviewError, OSError) as exc:
         raise ConflictError(str(exc) or "aperçu impossible") from exc
+
+
+def entry_image(session: Session, conn: sqlite3.Connection, scan_id: int, entry_id: int) -> Image:
+    """An image of the analysis, as it is on the disk now if it did not change."""
+    return _read_entry(
+        session,
+        conn,
+        scan_id,
+        entry_id,
+        lambda row: previewable(row["kind"], row["extension"], row["size"]),
+        "pas d'aperçu pour cet élément",
+        read_image,
+    )
+
+
+def entry_text(
+    session: Session, conn: sqlite3.Connection, scan_id: int, entry_id: int
+) -> TextStart:
+    """The start of a text file of the analysis, if it did not change (D-078)."""
+    return _read_entry(
+        session,
+        conn,
+        scan_id,
+        entry_id,
+        lambda row: offers_text(
+            row["kind"], bytes(row["rel_path"]).rpartition(b"/")[2], row["size"]
+        ),
+        "pas de texte à montrer pour cet élément",
+        read_text,
+    )

@@ -225,7 +225,7 @@ Aucun parcours de fichiers dans cette phase.
 - [ ] Vérifier que le produit fonctionne sans IA.
 
 ## Après la V1
-- Visionneuse texte en lecture seule, avec taille limitée.
+- [x] Visionneuse texte en lecture seule, avec taille limitée (D-078, 2026-12-22) : début du fichier (64 Kio), binaire refusé, avertissement pour les noms de secrets ; d'abord, le serveur ne répond plus qu'au compte qui l'a lancé (D-077).
 - Suggestions d'archivage ou de compression.
 - Propositions de rangement à examiner (sans exécution).
 - Éventuelle quarantaine réversible, après spécification et revue de sécurité séparées.
