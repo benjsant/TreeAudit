@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from types import TracebackType
 
 from treeaudit.core.errors import TreeAuditError
+from treeaudit.roots.mountinfo import MountInfoError, read_mountinfo
 
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
@@ -63,6 +64,11 @@ GONE_TRIES = 6
 sector): the time for the kernel to remove an unplugged disk."""
 GONE_MESSAGE = "dossier indisponible : disque débranché, ou dossier déplacé ou remplacé"
 """Why a reading stopped when the root went away, shown as is to the user."""
+ROOT_ABSENT_MESSAGE = (
+    "le dossier de cette analyse n'est plus proposé (disque débranché, ou rebranché "
+    "sous un autre nom) : rebranche le disque, ou refais une analyse"
+)
+"""Why a reading cannot start: the scan's root is no longer offered."""
 
 
 def device_present(dev: int) -> bool:
@@ -74,6 +80,22 @@ def device_present(dev: int) -> bool:
     if major == 0:
         return True
     return os.path.exists(f"/sys/dev/block/{major}:{minor}")
+
+
+MISSING_DISK_SOURCE = "<missing disk>"
+"""How btrfs names the device of a file system whose disk went away. Pulled
+out, a btrfs key stays mounted, and its root still opens and lists from the
+kernel's cache; it has no block device of its own to look for (major 0)."""
+
+
+def disk_missing_under(path: str) -> bool:
+    """Whether the mount holding ``path`` lost its disk (btrfs). Unknown (the
+    mount table unreadable): False, as the other looks still decide."""
+    try:
+        entry = read_mountinfo().mount_for(os.path.normpath(path))
+    except (OSError, MountInfoError):
+        return False
+    return entry is not None and entry.source == MISSING_DISK_SOURCE
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,6 +193,8 @@ class TreeReader:
         try:
             st = os.fstat(fd)
             if (st.st_dev, st.st_ino) != self.expected_root or not device_present(st.st_dev):
+                return False
+            if disk_missing_under(self.root_path):
                 return False
             with os.scandir(fd) as entries:  # one entry is enough to know
                 next(entries, None)

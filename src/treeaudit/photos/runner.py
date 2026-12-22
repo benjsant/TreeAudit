@@ -30,6 +30,7 @@ from treeaudit.db import scans
 from treeaudit.db.connection import connect
 from treeaudit.duplicates.placement import physical_offset, read_order_key
 from treeaudit.duplicates.reader import (
+    ROOT_ABSENT_MESSAGE,
     Expected,
     FileChangedError,
     RootGoneError,
@@ -319,9 +320,7 @@ def execute_photo_dates(
                 raise PhotoDatesError("l'analyse n'est pas terminée")
             root = config.get_root(scan["root_id"])
             if root is None:
-                raise PhotoDatesError(
-                    "le dossier de cette analyse n'est plus déclaré dans la configuration"
-                )
+                raise PhotoDatesError(ROOT_ABSENT_MESSAGE)
             return run_photo_dates(
                 conn, scan_id, start_id, root, ctx=ctx, cancel=cancel, progress=progress
             )

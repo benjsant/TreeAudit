@@ -26,7 +26,7 @@ from treeaudit.duplicates.report import (
     render_command,
 )
 from treeaudit.duplicates.runner import DuplicateAnalysisError, DupOptions, run_duplicates
-from treeaudit.roots.mountinfo import MountTable
+from treeaudit.roots.mountinfo import MountTable, parse_mountinfo
 from treeaudit.roots.validation import ValidationContext
 from treeaudit.scanner.models import ScanStatus
 from treeaudit.scanner.runner import ScanRequest, run_scan
@@ -797,6 +797,34 @@ def test_a_disk_unplugged_but_still_mounted_is_gone(
         assert reader.root_available()
         monkeypatch.setattr(reader_module, "device_present", lambda dev: False)
         assert not reader.root_available()
+
+
+def test_a_btrfs_disk_pulled_stays_mounted_without_its_disk(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Found with a real btrfs key (2026-12-22): pulled out, it stays mounted
+    as "<missing disk>" and its root still lists; only the mount table says it."""
+
+    def table(source: str) -> MountTable:
+        return parse_mountinfo(
+            b"1 0 259:2 / / rw - ext4 /dev/nvme0n1p2 rw\n"
+            + f"724 1 0:92 / {root} rw,relatime shared:1 - btrfs {source} rw\n".encode()
+        )
+
+    st = root.stat()
+    with reader_module.TreeReader(str(root), (st.st_dev, st.st_ino)) as reader:
+        monkeypatch.setattr(reader_module, "read_mountinfo", lambda: table("/dev/sdb1"))
+        assert reader.root_available()
+        monkeypatch.setattr(reader_module, "read_mountinfo", lambda: table("<missing\\040disk>"))
+        assert not reader.root_available()
+        with pytest.raises(reader_module.RootGoneError):
+            reader.check_root_after(OSError(errno.EIO, "Input/output error"))
+
+        def unreadable() -> MountTable:
+            raise PermissionError(errno.EACCES, "Permission denied")
+
+        monkeypatch.setattr(reader_module, "read_mountinfo", unreadable)
+        assert reader.root_available()  # unknown: the other looks decide
 
 
 def test_device_present() -> None:

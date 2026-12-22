@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import csv
+import dataclasses
 import errno
 import io
 import os
@@ -22,7 +23,7 @@ from treeaudit.archive import destination
 from treeaudit.core.config import AppConfig, RootConfig
 from treeaudit.db import images as images_db
 from treeaudit.db.connection import connect, database_path
-from treeaudit.duplicates.reader import GONE_MESSAGE
+from treeaudit.duplicates.reader import GONE_MESSAGE, ROOT_ABSENT_MESSAGE
 from treeaudit.duplicates.runner import DupOutcome, DupProgress
 from treeaudit.roots.mountinfo import MountTable
 from treeaudit.roots.registry import evaluate_roots
@@ -1887,6 +1888,21 @@ def test_what_a_command_leaves_out_is_not_counted_as_freed() -> None:
     result = CleanupCommand("gio trash -- a", (skipped,), ((refused, "racine"),))
     assert left_out(result) == {id(skipped), id(refused)}
     assert id(kept) not in left_out(result)
+
+
+def test_a_reading_on_a_disk_gone_says_so(client: TestClient, scanned: int) -> None:
+    """Found with a real key (2026-12-22): its disk gone or mounted under
+    another name, the scan's root is no longer offered; the user reads why."""
+    jobs = client.app.state.jobs  # type: ignore[attr-defined]
+    jobs.config = dataclasses.replace(jobs.config, roots=())
+    folder = entry_ids(client, scanned)[b"photos"]
+    for url, body in (
+        (f"/api/scans/{scanned}/dupes", {"micro": False}),
+        (f"/api/scans/{scanned}/photo-dates", {"dir": folder}),
+    ):
+        assert client.post(url, json=body, headers=CSRF).status_code == 202
+        jobs.wait()
+        assert client.get("/api/jobs/current").json()["job"]["error"] == ROOT_ABSENT_MESSAGE
 
 
 def test_reading_photo_dates_goes_back_to_ranger(client: TestClient, scanned: int) -> None:

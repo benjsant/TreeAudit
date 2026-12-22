@@ -87,8 +87,10 @@
 
 ## Disque débranché pendant une lecture (D-074)
 - Lecture des dates (`test_photo_dates.py`) et recherche de doublons (`test_duplicates.py`) : racine déplacée en pleine lecture puis EIO → « échec : dossier indisponible », aucune photo notée illisible, aucune erreur par fichier, tout repris une fois la racine revenue ; EIO sur un fichier d'un disque présent → ce fichier seul, la lecture continue.
-- Lecteur (`test_duplicates.py`) : racine remplacée par un lien vers elle-même ou par un autre dossier, disque absent de `/sys` → indisponible ; erreur du périphérique (EIO, ENODEV) → racine regardée de nouveau, fichier absent → une fois, droit refusé → jamais.
+- Lecteur (`test_duplicates.py`) : racine remplacée par un lien vers elle-même ou par un autre dossier, disque absent de `/sys`, montage btrfs devenu `<missing disk>` → indisponible (table des montages illisible : les autres vérifications décident) ; erreur du périphérique (EIO, ENODEV) → racine regardée de nouveau, fichier absent → une fois, droit refusé → jamais.
 - Essai réel (2026-12-17, machine virtuelle Mint 22.3) : disque branché comme une clé USB puis débranché à chaud pendant la recherche de doublons et la lecture des dates ; voir D-074.
+- Essai réel (2026-12-22, vraie clé USB, btrfs puis NTFS) : clé retirée à la main pendant la recherche de doublons → « échec : dossier indisponible », aucune erreur notée ; voir D-074.
+- Web (`test_web.py`) : une recherche ou une lecture des dates dont le dossier n'est plus proposé donne la raison en français.
 - Web (`test_web.py`) : la page d'une recherche échouée donne la cause écrite pour l'utilisateur, jamais une erreur interne ; l'état de la tâche aussi ; la page de suivi reste sur l'échec.
 
 ## Vérifications dans un vrai navigateur (`tools/browser_checks/`)
@@ -122,6 +124,8 @@ Hors de la suite, avec Playwright dans un conteneur (voir son `README.md`) : tou
 1. Disque débranché, lancer `./treeaudit` : le disque n'est pas proposé.
 2. Brancher le disque, l'ouvrir dans le gestionnaire de fichiers. Attendu : toujours absent de la page (avec Docker, les disques sont lus au démarrage) ; `./treeaudit disks`, dans un autre terminal, le montre « proposé ».
 3. `Ctrl+C`, puis `./treeaudit` : le disque est proposé ; une analyse se termine « terminée ».
+
+Fait le 2026-12-22 (Nobara, clé btrfs, copie à part du dépôt pour ne pas toucher l'index habituel) : clé démontée au démarrage, non proposée ; montée ensuite (comme un branchement), toujours absente de la page, « proposé » par `./treeaudit disks` ; après redémarrage, proposée, analyse « terminée » (2 031 éléments, 0 erreur).
 
 **B. Disque arraché pendant une analyse**
 1. `sync`, puis lancer l'analyse du disque entier ; attendre que le compteur d'éléments avance.
@@ -160,7 +164,7 @@ Une clé USB dédiée, sans rien à garder : elle est formatée plusieurs fois.
 
 Sur btrfs, la clé retirée reste montée sans disque (« missing disk ») : TreeAudit ne la propose plus. Le retrait pendant l'analyse elle-même n'a pas pu être fait à la main : 20 000 fichiers sont analysés en moins de 2 s.
 
-Ces retraits datent d'avant D-074 (rc.4) : la recherche finit maintenant en « échec : dossier indisponible » quand le disque a quitté `/sys` (essayé en machine virtuelle sur ext4, 2026-12-17). Sur btrfs (numéro de disque anonyme) et NTFS par ntfs-3g (FUSE), seule la vérification par le chemin s'applique : à refaire avec une vraie clé.
+Ces retraits datent d'avant D-074 (rc.4) : la recherche finit maintenant en « échec : dossier indisponible » quand le disque a quitté `/sys` (essayé en machine virtuelle sur ext4, 2026-12-17). Refait le 2026-12-22 avec une vraie clé (D-074) : en btrfs, la rc.5 finissait encore « incomplète » (la clé reste montée « sans disque ») ; corrigé, btrfs et NTFS (ntfs-3g) s'arrêtent net en « échec : dossier indisponible », sans erreur notée.
 
 ## Ranger (D-041)
 - Plan : album gardé en entier, projet et installation Steam jamais découpés, fichiers en vrac par type et année, collisions renommées « (2) », éléments cachés, liens et dossiers vides laissés en place.

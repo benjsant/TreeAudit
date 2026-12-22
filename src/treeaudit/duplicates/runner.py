@@ -43,6 +43,7 @@ from treeaudit.duplicates.hashing import (
 )
 from treeaudit.duplicates.placement import physical_offset, read_order_key
 from treeaudit.duplicates.reader import (
+    ROOT_ABSENT_MESSAGE,
     Expected,
     FileChangedError,
     RootGoneError,
@@ -503,9 +504,7 @@ def execute_duplicates(
                 raise DuplicateAnalysisError(f"unknown scan: {scan_id}")
             root = config.get_root(scan["root_id"])
             if root is None:
-                raise DuplicateAnalysisError(
-                    f"root {scan['root_id']!r} of scan {scan_id} is not configured anymore"
-                )
+                raise DuplicateAnalysisError(ROOT_ABSENT_MESSAGE)
             return run_duplicates(
                 conn, scan_id, root, ctx=ctx, options=options, cancel=cancel, progress=progress
             )
