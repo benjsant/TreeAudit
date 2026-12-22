@@ -27,7 +27,7 @@ from fastapi.responses import HTMLResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from treeaudit import __version__
-from treeaudit.app import explorer, queries
+from treeaudit.app import explorer, queries, summaries
 from treeaudit.app.analyses import root_display
 from treeaudit.archive.listing import list_archives
 from treeaudit.core.config import ROOT_ID_PATTERN, AppConfig, RootConfig
@@ -55,9 +55,8 @@ from treeaudit.scanner.walker import SubpathError, parse_subpath
 from treeaudit.shellcmd import host_path, is_displayable, safe_root, visible
 from treeaudit.similar import images as similar_images
 from treeaudit.similar import trees as similar_trees
-from treeaudit.web import summaries
-from treeaudit.web.api import Config, Db, Jobs, accepted_root, browse_root
-from treeaudit.web.live import refresh_roots
+from treeaudit.web.api import Config, Db, Jobs, accepted_root, browse_root, get_session
+from treeaudit.web.jobview import job_json
 from treeaudit.web.search_form import SearchForm, spec_from_form
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
@@ -194,13 +193,13 @@ router = APIRouter(default_response_class=HTMLResponse)
 def render(request: Request, name: str, status_code: int = 200, **context: Any) -> Response:
     """Render a page with what every page shows: the running job, whether
     disks and archives are available, whether TreeAudit can be quit."""
-    jobs = request.app.state.jobs
-    job = jobs.current
-    context.setdefault("running_job", job.snapshot() if job is not None and job.running else None)
-    context.setdefault("external_enabled", request.app.state.external_enabled)
+    session = get_session(request)
+    job = session.jobs.current
+    context.setdefault("running_job", job_json(job) if job is not None and job.running else None)
+    context.setdefault("external_enabled", session.external_enabled)
     context.setdefault("can_quit", request.app.state.quit is not None)
-    context.setdefault("live_disks", request.app.state.detect is not None)
-    archive = request.app.state.archive_status
+    context.setdefault("live_disks", session.live_disks)
+    archive = session.archive_status
     context.setdefault(
         "archive",
         {"enabled": archive.enabled, "where": archive.shown_path, "message": archive.message},
@@ -250,9 +249,10 @@ def _free_pages(conn: sqlite3.Connection) -> int:
 def index(request: Request, conn: Db) -> Response:
     """Home page: the analyses, the roots refused and why, the index size.
     The roots are checked again first: a disk may have been plugged in."""
-    refresh_roots(request.app)
-    config: AppConfig = request.app.state.config
-    statuses: dict[str, RootStatus] = request.app.state.statuses
+    session = get_session(request)
+    session.refresh_roots()
+    config = session.config
+    statuses = session.statuses
     refused = [
         {"label": s.root.label, "message": REASON_MESSAGES[s.reason]}
         for s in statuses.values()
@@ -274,8 +274,7 @@ def index(request: Request, conn: Db) -> Response:
         "index.html",
         analyses=analyses,
         refused=refused,
-        can_analyse=any(s.accepted for s in statuses.values())
-        or request.app.state.external_enabled,
+        can_analyse=any(s.accepted for s in statuses.values()) or session.external_enabled,
         index_size=index_size(config.data_dir),
         # Nothing to compact on a fresh install; after forgetting the last
         # analysis, its free pages are what compacting gives back.
@@ -293,11 +292,12 @@ def new_scan(
 ) -> Response:
     """Choose what to analyse: a root (skipped when there is only one), then
     a folder in it with the folder picker."""
+    session = get_session(request)
     if root is None:
-        refresh_roots(request.app)  # the disks plugged in now (native mode)
-    statuses: dict[str, RootStatus] = request.app.state.statuses
+        session.refresh_roots()  # the disks plugged in now (native mode)
+    statuses = session.statuses
     accepted = [s for s in statuses.values() if s.accepted]
-    external_enabled: bool = request.app.state.external_enabled
+    external_enabled = session.external_enabled
     if root is None:
         if len(accepted) == 1 and not external_enabled:
             root = accepted[0].root.id
@@ -325,7 +325,7 @@ def new_scan(
         raise HTTPException(422, "Chemin invalide.")
     try:
         parts = parse_subpath(path)
-        listing = browse_root(request.app.state.config, status.root, path)
+        listing = browse_root(session.config, status.root, path)
     except SubpathError as exc:
         raise HTTPException(422, "Chemin invalide.") from exc
     except OSError as exc:
@@ -361,7 +361,7 @@ def _refused_disks(request: Request, statuses: dict[str, RootStatus]) -> list[di
     """Disks not offered, and why: refused on the host, or again in the container."""
     refused = [
         {"name": disk.name, "message": disk.message or ""}
-        for disk in request.app.state.external_disks
+        for disk in get_session(request).external_disks
         if not disk.accepted
     ]
     refused += [
@@ -376,7 +376,7 @@ def _refused_disks(request: Request, statuses: dict[str, RootStatus]) -> list[di
 def archives_page(request: Request, config: Config) -> Response:
     """« Mes archives »: what the archive folder holds, read without
     following any link (D-034)."""
-    status = request.app.state.archive_status
+    status = get_session(request).archive_status
     listing = None
     if status.enabled and config.archive_dir is not None:
         try:
@@ -390,7 +390,7 @@ def archives_page(request: Request, config: Config) -> Response:
 def job_page(request: Request, jobs: Jobs) -> Response:
     """The running or last job; its progress is then polled by the page's script."""
     job = jobs.current
-    return render(request, "job.html", job=None if job is None else job.snapshot())
+    return render(request, "job.html", job=None if job is None else job_json(job))
 
 
 @router.get("/scans/{scan_id}")

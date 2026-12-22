@@ -8,7 +8,6 @@ in the proposed commands (D-025) and the archive directory the user chose (D-032
 
 from __future__ import annotations
 
-import threading
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Annotated, Any
@@ -21,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from treeaudit import __version__
-from treeaudit.archive.destination import evaluate_archive_dir
+from treeaudit.app.session import Detection, Session
 from treeaudit.core.config import ROOT_ID_PATTERN, AppConfig
 from treeaudit.core.datadir import prepare_data_dir
 from treeaudit.roots.external import ExternalDisk
@@ -29,8 +28,6 @@ from treeaudit.roots.mountinfo import MountTable, read_mountinfo
 from treeaudit.roots.registry import RootStatus, current_home
 from treeaudit.roots.validation import REASON_MESSAGES
 from treeaudit.web import api, exports, pages
-from treeaudit.web.jobs import JobManager
-from treeaudit.web.live import Detection
 from treeaudit.web.security import install_security_middlewares
 
 RootId = Annotated[str, PathParam(pattern=f"^{ROOT_ID_PATTERN.pattern}$")]
@@ -97,36 +94,31 @@ def create_app(
     app.add_exception_handler(RequestValidationError, _validation_error_handler)
     app.add_exception_handler(StarletteHTTPException, _http_error_handler)
 
-    app.state.config = config
-    app.state.statuses = {status.root.id: status for status in statuses}
-    # Every detected disk, refused ones included, to explain the choices (D-033).
-    app.state.external_disks = tuple(external_disks)
-    app.state.external_enabled = external_enabled or bool(external_disks)
-    app.state.jobs = JobManager(config, mounts=mounts, home=home)
-    app.state.quit = quit
-    app.state.detect = detect
-    app.state.detect_lock = threading.Lock()
-    # Shown on the pages; execute_archive validates the directory again before writing.
-    app.state.archive_status = (
-        evaluate_archive_dir(config, mounts(), home())
-        if config.archive_dir is not None
-        else evaluate_archive_dir(config, MountTable(entries=()), None)
+    app.state.session = Session(
+        config,
+        statuses,
+        mounts=mounts,
+        home=home,
+        external_disks=external_disks,
+        external_enabled=external_enabled,
+        detect=detect,
     )
+    app.state.quit = quit
 
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok", "version": __version__}
 
-    # Both routes read the roots as found at the last look (web.live.refresh_roots),
+    # Both routes read the roots as found at the last look (Session.refresh_roots),
     # not those of the startup: a disk plugged in since is listed.
     @app.get("/api/roots")
     def list_roots() -> dict[str, list[dict[str, Any]]]:
-        current: dict[str, RootStatus] = app.state.statuses
-        return {"roots": [_root_to_json(status) for status in current.values()]}
+        current = app.state.session.statuses.values()
+        return {"roots": [_root_to_json(status) for status in current]}
 
     @app.get("/api/roots/{root_id}")
     def get_root(root_id: RootId) -> dict[str, Any]:
-        status = app.state.statuses.get(root_id)
+        status = app.state.session.statuses.get(root_id)
         if status is None:
             raise HTTPException(status_code=404, detail="unknown root")
         return _root_to_json(status)

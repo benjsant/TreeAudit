@@ -163,7 +163,7 @@ def test_dates_are_read_and_stored(tree: Tree) -> None:
     outcome = tree.read()
     assert outcome.status is ScanStatus.COMPLETE
     assert (outcome.total, outcome.read, outcome.dated, outcome.errors) == (6, 6, 3, 0)
-    assert outcome.result_url == f"/scans/{tree.scan_id}/organize?dir={tree.id_of('')}"
+    assert (outcome.scan_id, outcome.start_id) == (tree.scan_id, tree.id_of(""))
     assert tree.dates() == {
         "a.jpg": datetime(2019, 6, 1, 12, 0, 0),
         "Voyage/b.JPG": datetime(2021, 8, 15, 9, 30, 0),

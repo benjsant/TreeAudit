@@ -21,7 +21,8 @@ from pydantic import BaseModel, Field, model_validator
 from treeaudit.app import commands
 from treeaudit.app.analyses import final_scan
 from treeaudit.app.errors import ConflictError, InvalidRequestError, NotFoundError
-from treeaudit.archive.destination import ArchiveDirStatus
+from treeaudit.app.jobs import Job, JobError, JobManager
+from treeaudit.app.session import Session
 from treeaudit.core.config import ROOT_ID_PATTERN, AppConfig, RootConfig
 from treeaudit.core.datadir import own_dirs
 from treeaudit.db import images as images_db
@@ -39,12 +40,10 @@ from treeaudit.preview.images import (
     read_image,
 )
 from treeaudit.roots.registry import RootStatus
-from treeaudit.roots.validation import REASON_MESSAGES
 from treeaudit.scanner.browse import Listing, list_folders
 from treeaudit.scanner.walker import SubpathError
 from treeaudit.shellcmd import Action, is_displayable
-from treeaudit.web.jobs import Job, JobError, JobManager
-from treeaudit.web.live import refresh_roots
+from treeaudit.web.jobview import job_json
 
 RootId = Annotated[str, Field(pattern=f"^{ROOT_ID_PATTERN.pattern}$")]
 MAX_SELECTION = 100_000
@@ -52,16 +51,20 @@ MAX_SELECTION = 100_000
 router = APIRouter(prefix="/api")
 
 
+def get_session(request: Request) -> Session:
+    """What this running TreeAudit knows (dependency)."""
+    session: Session = request.app.state.session
+    return session
+
+
 def get_config(request: Request) -> AppConfig:
-    """The configuration the server started with (dependency)."""
-    config: AppConfig = request.app.state.config
-    return config
+    """The configuration as found at the last look at the disks (dependency)."""
+    return get_session(request).config
 
 
 def get_jobs(request: Request) -> JobManager:
     """The one manager of background jobs (dependency)."""
-    jobs: JobManager = request.app.state.jobs
-    return jobs
+    return get_session(request).jobs
 
 
 def get_db(request: Request) -> Iterator[sqlite3.Connection]:
@@ -95,21 +98,10 @@ def answered() -> Iterator[None]:
 
 
 def accepted_root(request: Request, root_id: str) -> RootStatus:
-    """The root, if it is known and accepted right now (disks come and go:
-    the live statuses are read); 404 or 409 otherwise. A root not accepted at
-    the last look is looked for once more: its disk may just have been
-    plugged in again, with a link to it still open (native mode)."""
-    statuses: dict[str, RootStatus] = request.app.state.statuses
-    status = statuses.get(root_id)
-    if status is None or not status.accepted:
-        refresh_roots(request.app)
-        statuses = request.app.state.statuses
-        status = statuses.get(root_id)
-    if status is None:
-        raise HTTPException(404, "racine inconnue")
-    if not status.accepted:
-        raise HTTPException(409, f"racine refusée : {REASON_MESSAGES[status.reason]}")  # type: ignore[index]
-    return status
+    """The root, if it is known and accepted right now (Session.accepted_root);
+    404 or 409 otherwise."""
+    with answered():
+        return get_session(request).accepted_root(root_id)
 
 
 def browse_root(config: AppConfig, root: RootConfig, path: str) -> Listing:
@@ -168,7 +160,7 @@ def start_scan(body: ScanStart, request: Request, jobs: Jobs) -> dict[str, Any]:
         raise HTTPException(422, "sous-dossier invalide") from exc
     except JobError as exc:
         raise HTTPException(409, str(exc)) from exc
-    return {"job": job.snapshot()}
+    return {"job": job_json(job)}
 
 
 @router.post("/scans/{scan_id}/dupes", status_code=202)
@@ -180,7 +172,7 @@ def start_dupes(scan_id: int, body: DupesStart, jobs: Jobs, conn: Db) -> dict[st
         job = jobs.start_dupes(scan_id, micro=body.micro)
     except JobError as exc:
         raise HTTPException(409, str(exc)) from exc
-    return {"job": job.snapshot()}
+    return {"job": job_json(job)}
 
 
 MAX_RANGER_QUERY = 1_000_000
@@ -218,15 +210,17 @@ def start_photo_dates(scan_id: int, body: PhotoDatesStart, jobs: Jobs, conn: Db)
         raise HTTPException(422, f"Ajustement refusé : {exc}") from exc
     back = urlencode([("dir", str(body.dir)), *pairs])
     try:
-        job = jobs.start_photo_dates(scan_id, body.dir, back_to=f"/scans/{scan_id}/organize?{back}")
+        job = jobs.start_photo_dates(
+            scan_id, body.dir, return_to=f"/scans/{scan_id}/organize?{back}"
+        )
     except JobError as exc:
         raise HTTPException(409, str(exc)) from exc
-    return {"job": job.snapshot()}
+    return {"job": job_json(job)}
 
 
 def archive_enabled(request: Request) -> None:
     """409 unless the archive folder was accepted at startup (D-032)."""
-    status: ArchiveDirStatus = request.app.state.archive_status
+    status = get_session(request).archive_status
     if not status.enabled:
         raise HTTPException(409, f"archivage indisponible : {status.message}")
 
@@ -243,7 +237,7 @@ def start_archive(body: ArchiveStart, request: Request, jobs: Jobs) -> dict[str,
     """Archive a folder chosen in the folder picker (names shown there are valid UTF-8)."""
     archive_enabled(request)
     accepted_root(request, body.root_id)
-    return {"job": _start_archive(jobs, body.root_id, body.subpath).snapshot()}
+    return {"job": job_json(_start_archive(jobs, body.root_id, body.subpath))}
 
 
 @router.post("/scans/{scan_id}/entries/{entry_id}/archive", status_code=202)
@@ -267,7 +261,7 @@ def start_archive_of_entry(
         raise HTTPException(409, "cette analyse a été faite sur un autre dossier : relance-la")
     subpath = os.fsdecode(bytes(row["rel_path"]))
     expected = (from_sqlite_int(row["dev"]), from_sqlite_int(row["ino"]))
-    return {"job": _start_archive(jobs, scan["root_id"], subpath, expected).snapshot()}
+    return {"job": job_json(_start_archive(jobs, scan["root_id"], subpath, expected))}
 
 
 def _start_archive(
@@ -285,7 +279,7 @@ def _start_archive(
 def current_job(jobs: Jobs) -> dict[str, Any]:
     """The running or last job and its progress; None if there was none."""
     job = jobs.current
-    return {"job": None if job is None else job.snapshot()}
+    return {"job": None if job is None else job_json(job)}
 
 
 @router.post("/jobs/current/cancel")
@@ -610,4 +604,4 @@ def compact_index(jobs: Jobs) -> dict[str, Any]:
         job = jobs.start_compact()
     except JobError as exc:
         raise HTTPException(409, str(exc)) from exc
-    return {"job": job.snapshot()}
+    return {"job": job_json(job)}

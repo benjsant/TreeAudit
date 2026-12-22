@@ -19,6 +19,7 @@ ALLOWED: dict[str, set[str]] = {
     "__main__": {"entry"},
     "entry": {"cli", "core"},
     "cli": {
+        "app",
         "archive",
         "bench",
         "core",
@@ -53,7 +54,18 @@ ALLOWED: dict[str, set[str]] = {
     "gateway": {"core"},
     # The application layer (D-075): what an interface asks for, in plain
     # Python objects, whatever the interface (web pages today, a window next).
-    "app": {"core", "db", "duplicates", "parasites", "shellcmd", "similar"},
+    "app": {
+        "archive",
+        "core",
+        "db",
+        "duplicates",
+        "parasites",
+        "photos",
+        "roots",
+        "scanner",
+        "shellcmd",
+        "similar",
+    },
     "archive": {"core", "duplicates", "roots", "scanner"},
     "db": {"scanner"},
     # projects: software is recognised by its content, as on the projects page (D-068).
@@ -155,6 +167,28 @@ def test_the_application_layer_knows_no_interface_toolkit() -> None:
             else:
                 continue
             assert not any(n.split(".")[0] in forbidden for n in names), path
+
+
+WEB_ADDRESSES = ("/scans/", "/dupes/", "/api/", "/jobs/", "/?")
+
+
+def test_no_web_address_below_the_interfaces() -> None:
+    """Where to go after a job is the interface's choice: an outcome says
+    what was produced, never a page address (docs/REVUE_ARCHITECTURE.md, A.2)."""
+    found = set()
+    for path in SRC.rglob("*.py"):
+        if _unit(".".join(path.relative_to(SRC).with_suffix("").parts)) in INTERFACES:
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            parts = node.values if isinstance(node, ast.JoinedStr) else [node]
+            for part in parts:
+                if (
+                    isinstance(part, ast.Constant)
+                    and isinstance(part.value, str)
+                    and part.value.startswith(WEB_ADDRESSES)
+                ):
+                    found.add(f"{path.relative_to(SRC)}:{part.lineno}")
+    assert not found
 
 
 def test_core_depends_on_nothing_else() -> None:

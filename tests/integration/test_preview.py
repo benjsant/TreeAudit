@@ -171,11 +171,11 @@ def client(
             "/api/scans", json={"root_id": "d", "subpath": ""}, headers=CSRF
         )
         assert response.status_code == 202
-        job = app.state.jobs.wait()
+        job = app.state.session.jobs.wait()
         assert job is not None and not job.running
         yield test_client
-    app.state.jobs.cancel()
-    app.state.jobs.wait()
+    app.state.session.jobs.cancel()
+    app.state.session.jobs.wait()
 
 
 def entry_ids(client: TestClient) -> tuple[int, dict[str, int]]:

@@ -20,6 +20,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from treeaudit.app import explorer
+from treeaudit.app import jobs as jobs_module
 from treeaudit.archive import destination
 from treeaudit.core.config import AppConfig, RootConfig
 from treeaudit.db import images as images_db
@@ -30,9 +31,9 @@ from treeaudit.roots.mountinfo import MountTable
 from treeaudit.roots.registry import evaluate_roots
 from treeaudit.roots.validation import RejectReason
 from treeaudit.scanner.models import ScanStatus
-from treeaudit.web import jobs as jobs_module
 from treeaudit.web import pages
 from treeaudit.web.app import create_app
+from treeaudit.web.jobview import job_json
 
 CSRF = {"X-TreeAudit-Request": "1"}
 XSS = "<img src=x onerror=alert(1)>"
@@ -79,14 +80,14 @@ def client(
     app = create_app(config, statuses, mounts=lambda: mounts, home=lambda: None)
     with TestClient(app, base_url="http://127.0.0.1:8765") as test_client:
         yield test_client
-    app.state.jobs.cancel()
-    app.state.jobs.wait()
+    app.state.session.jobs.cancel()
+    app.state.session.jobs.wait()
 
 
 def run_job(client: TestClient, url: str, body: dict[str, object]) -> dict[str, object]:
     response = client.post(url, json=body, headers=CSRF)
     assert response.status_code == 202, response.text
-    job = client.app.state.jobs.wait()  # type: ignore[attr-defined]
+    job = client.app.state.session.jobs.wait()  # type: ignore[attr-defined]
     assert job is not None and not job.running
     snapshot = client.get("/api/jobs/current").json()["job"]
     assert snapshot["error"] is None, snapshot
@@ -262,7 +263,7 @@ def test_one_job_at_a_time(client: TestClient, monkeypatch: pytest.MonkeyPatch) 
         "cancelled": True
     }
     release.set()
-    client.app.state.jobs.wait()  # type: ignore[attr-defined]
+    client.app.state.session.jobs.wait()  # type: ignore[attr-defined]
     assert client.get("/api/jobs/current").json()["job"]["error"] == "stopped by the test"
 
 
@@ -278,7 +279,7 @@ def test_a_job_keeps_the_roots_it_was_started_with(
         seen.append(config)
         raise jobs_module.JobError("stopped by the test")
 
-    manager = client.app.state.jobs  # type: ignore[attr-defined]
+    manager = client.app.state.session.jobs  # type: ignore[attr-defined]
     monkeypatch.setattr(jobs_module, "execute_scan", recording_scan)
     # The work is kept instead of run in a thread: it runs after the refresh, for sure.
     monkeypatch.setattr(manager, "_start", lambda job, work: pending.append(work) or job)
@@ -440,7 +441,7 @@ def test_the_job_snapshot_gives_only_a_failure_written_for_the_user(
     job.progress = DupProgress()
     job.outcome = DupOutcome(4, ScanStatus.FAILED, 10, 1, 4096, 0, failure)
     job.finished_at = job.started_at
-    snapshot = job.snapshot()
+    snapshot = job_json(job)
     assert (snapshot["status"], snapshot["failure"]) == ("failed", shown)
 
 
@@ -582,12 +583,12 @@ def archive_client(
     app = create_app(config, statuses, mounts=lambda: mounts, home=lambda: None)
     with TestClient(app, base_url="http://127.0.0.1:8765") as test_client:
         yield test_client
-    app.state.jobs.cancel()
-    app.state.jobs.wait()
+    app.state.session.jobs.cancel()
+    app.state.session.jobs.wait()
 
 
 def archive_names(client: TestClient) -> list[str]:
-    archive_dir = client.app.state.config.archive_dir  # type: ignore[attr-defined]
+    archive_dir = client.app.state.session.config.archive_dir  # type: ignore[attr-defined]
     return sorted(os.listdir(archive_dir))
 
 
@@ -633,7 +634,7 @@ def test_archive_refuses_bad_requests(archive_client: TestClient, body: dict[str
 def test_archive_from_an_analysis_with_hostile_names(archive_client: TestClient) -> None:
     scan = run_job(archive_client, "/api/scans", {"root_id": "main", "subpath": ""})
     scan_id = int(scan["scan_id"])  # type: ignore[call-overload]
-    data_dir = archive_client.app.state.config.data_dir  # type: ignore[attr-defined]
+    data_dir = archive_client.app.state.session.config.data_dir  # type: ignore[attr-defined]
     conn = sqlite3.connect(database_path(data_dir))
     try:
         rows = {
@@ -674,7 +675,7 @@ def test_archive_errors_are_plain_french(
         "/api/archives", json={"root_id": "main", "subpath": "photos"}, headers=CSRF
     )
     assert response.status_code == 202
-    archive_client.app.state.jobs.wait()  # type: ignore[attr-defined]
+    archive_client.app.state.session.jobs.wait()  # type: ignore[attr-defined]
     snapshot = archive_client.get("/api/jobs/current").json()["job"]
     assert snapshot["error"].startswith("espace insuffisant dans le dossier d'archives")
     assert archive_names(archive_client) == []
@@ -685,7 +686,7 @@ def test_archive_refuses_a_folder_replaced_since_the_analysis(
 ) -> None:
     scan = run_job(archive_client, "/api/scans", {"root_id": "main", "subpath": ""})
     scan_id = int(scan["scan_id"])  # type: ignore[call-overload]
-    data_dir = archive_client.app.state.config.data_dir  # type: ignore[attr-defined]
+    data_dir = archive_client.app.state.session.config.data_dir  # type: ignore[attr-defined]
     conn = sqlite3.connect(database_path(data_dir))
     try:
         (entry_id,) = conn.execute(
@@ -743,8 +744,8 @@ def disks_client(
     )
     with TestClient(app, base_url="http://127.0.0.1:8765") as test_client:
         yield test_client
-    app.state.jobs.cancel()
-    app.state.jobs.wait()
+    app.state.session.jobs.cancel()
+    app.state.session.jobs.wait()
 
 
 def test_picker_lists_external_disks(disks_client: TestClient) -> None:
@@ -780,7 +781,7 @@ def test_external_disk_can_be_scanned(disks_client: TestClient) -> None:
 
 
 def test_archives_page(archive_client: TestClient) -> None:
-    archive_dir = Path(archive_client.app.state.config.archive_dir)  # type: ignore[attr-defined]
+    archive_dir = Path(archive_client.app.state.session.config.archive_dir)  # type: ignore[attr-defined]
     empty = archive_client.get("/archives")
     assert empty.status_code == 200
     assert "Aucune archive pour l'instant" in empty.text
@@ -810,7 +811,7 @@ def test_archives_page_without_archive_dir(client: TestClient) -> None:
 
 
 def entry_ids(client: TestClient, scan_id: int) -> dict[bytes, int]:
-    data_dir = client.app.state.config.data_dir  # type: ignore[attr-defined]
+    data_dir = client.app.state.session.config.data_dir  # type: ignore[attr-defined]
     conn = sqlite3.connect(database_path(data_dir))
     try:
         return {
@@ -1044,8 +1045,8 @@ def computer_client(
     )
     with TestClient(app, base_url="http://127.0.0.1:8765") as test_client:
         yield test_client
-    app.state.jobs.cancel()
-    app.state.jobs.wait()
+    app.state.session.jobs.cancel()
+    app.state.session.jobs.wait()
 
 
 def test_this_computer_is_offered(computer_client: TestClient) -> None:
@@ -1190,7 +1191,7 @@ def test_disks_plugged_in_while_running_are_offered(
         assert live.get(f"/scan/new?root={usb_id}").status_code == 200
         snapshot = run_job(live, "/api/scans", {"root_id": usb_id, "subpath": ""})
         assert snapshot["status"] == "complete"
-        app.state.jobs.wait()
+        app.state.session.jobs.wait()
 
 
 def test_docker_mode_says_to_restart(client: TestClient) -> None:
@@ -1441,7 +1442,7 @@ def test_forgetting_an_analysis_erases_only_treeaudits_records(
     assert client.post(url, json={}, headers=CSRF).json() == {"forgotten": True}
     assert client.post(url, json={}, headers=CSRF).status_code == 404  # already gone
 
-    data_dir = client.app.state.config.data_dir  # type: ignore[attr-defined]
+    data_dir = client.app.state.session.config.data_dir  # type: ignore[attr-defined]
     conn = sqlite3.connect(database_path(data_dir))
     try:
         count = lambda sql: conn.execute(sql, (scanned,)).fetchone()[0]  # noqa: E731
@@ -1463,7 +1464,7 @@ def test_forgetting_waits_for_the_running_job(
     class Running:
         running = True
 
-    monkeypatch.setattr(client.app.state.jobs, "current", Running())  # type: ignore[attr-defined]
+    monkeypatch.setattr(client.app.state.session.jobs, "current", Running())  # type: ignore[attr-defined]
     refused = client.post(f"/api/scans/{scanned}/forget", json={}, headers=CSRF)
     assert refused.status_code == 409
 
@@ -1560,7 +1561,7 @@ def signed(entry: int, hash_hex: str = HASH) -> dict[str, object]:
 
 
 def signatures_of(client: TestClient, scan_id: int) -> dict[int, tuple[object, ...]]:
-    data_dir = client.app.state.config.data_dir  # type: ignore[attr-defined]
+    data_dir = client.app.state.session.config.data_dir  # type: ignore[attr-defined]
     conn = sqlite3.connect(database_path(data_dir))
     try:
         return {
@@ -1667,7 +1668,7 @@ def test_a_changed_image_is_signed_again(client: TestClient, scanned: int, root:
 
 
 def test_the_index_refuses_malformed_signatures(client: TestClient, scanned: int) -> None:
-    data_dir = client.app.state.config.data_dir  # type: ignore[attr-defined]
+    data_dir = client.app.state.session.config.data_dir  # type: ignore[attr-defined]
     image = entry_ids(client, scanned)[b"photos/a.jpg"]
     limits = {"extensions": {"jpg"}, "max_size": 10**6}
     conn = connect(data_dir)
@@ -1800,7 +1801,7 @@ def test_the_similar_images_command_removes_what_is_not_kept(
 def test_similar_image_pairs_are_cached_then_forgotten(client: TestClient, scanned: int) -> None:
     similar_pair(client, scanned)
     client.get(f"/scans/{scanned}/images")
-    data_dir = client.app.state.config.data_dir  # type: ignore[attr-defined]
+    data_dir = client.app.state.session.config.data_dir  # type: ignore[attr-defined]
 
     def cached() -> list[str]:
         conn = sqlite3.connect(database_path(data_dir))
@@ -1894,7 +1895,7 @@ def test_what_a_command_leaves_out_is_not_counted_as_freed() -> None:
 def test_a_reading_on_a_disk_gone_says_so(client: TestClient, scanned: int) -> None:
     """Found with a real key (2026-12-22): its disk gone or mounted under
     another name, the scan's root is no longer offered; the user reads why."""
-    jobs = client.app.state.jobs  # type: ignore[attr-defined]
+    jobs = client.app.state.session.jobs  # type: ignore[attr-defined]
     jobs.config = dataclasses.replace(jobs.config, roots=())
     folder = entry_ids(client, scanned)[b"photos"]
     for url, body in (

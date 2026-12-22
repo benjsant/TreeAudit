@@ -76,7 +76,7 @@ class DatesProgress:
 
 @dataclass(frozen=True, slots=True)
 class DatesOutcome:
-    """How a reading ended. ``result_url`` goes back to Ranger on the folder."""
+    """How a reading ended, for the photos below ``start_id`` in ``scan_id``."""
 
     status: ScanStatus
     total: int
@@ -84,7 +84,8 @@ class DatesOutcome:
     dated: int
     errors: int
     reused: int
-    result_url: str
+    scan_id: int
+    start_id: int
     failure: str | None = None
 
 
@@ -286,7 +287,8 @@ def run_photo_dates(
         dated=progress.dated,
         errors=progress.errors,
         reused=progress.reused,
-        result_url=f"/scans/{scan_id}/organize?dir={start_id}",
+        scan_id=scan_id,
+        start_id=start_id,
         failure=failure,
     )
 

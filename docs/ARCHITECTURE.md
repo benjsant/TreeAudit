@@ -32,7 +32,7 @@ Deux principes structurent tout le code :
 | `organize/` | « Ranger » : plan par catégories, choix des catégories à ranger (D-070), ajustements, script de rangement et d'annulation, sous-dossiers par règles | `plan.py`, `script.py` (D-041), `subfolders.py` (D-050) ; son banc d'essai est hors du paquet, dans `tools/subfolder_bench/` (D-066) |
 | `projects/` | « Projets et logiciels » : inventaire depuis l'index | `detect.py` (D-044) |
 | `preview/` | aperçu des images : lecture sûre, type reconnu au contenu | `images.py` (D-046) |
-| `app/` | couche application (D-075) : ce qu'une interface demande, en objets Python simples, sans HTTP ni fenêtre ; commandes de nettoyage proposées pour une sélection, panier, lectures de l'explorateur ; erreurs « introuvable », « demande invalide », « impossible maintenant » | `commands.py`, `analyses.py`, `explorer.py`, `queries.py`, `errors.py` |
+| `app/` | couche application (D-075) : ce qu'une interface demande, en objets Python simples, sans HTTP ni fenêtre ; session (configuration, racines vues en direct, dossier d'archives, tâches de fond une à la fois), commandes de nettoyage proposées pour une sélection, panier, lectures de l'explorateur, résumés du bilan ; erreurs « introuvable », « demande invalide », « impossible maintenant » | `session.py`, `jobs.py`, `commands.py`, `analyses.py`, `explorer.py`, `queries.py`, `summaries.py`, `errors.py` |
 | `web/` | interface web : assemblage, pages, API JSON, exports, tâches de fond, sécurité HTTP | voir [Interface web](#interface-web) |
 | `shellcmd.py` | **toutes** les commandes de nettoyage proposées, et leur double vérification | D-025, D-045 |
 | `cli/` | ligne de commande : `parser.py` (syntaxe et aide), un module par groupe de commandes (`roots`, `archive`, `scan`, `dupes`, `serve`, `tools`), `common.py` (codes de sortie, configuration, tâche longue avec Ctrl+C), `confinement.py` (entrée dans le bac à sable du noyau, D-038 : code de sécurité, règle 17) ; `__init__.py` associe chaque commande à sa fonction (`COMMANDS`) | |
@@ -84,7 +84,7 @@ Tous les conteneurs tournent avec l'UID et le GID de l'utilisateur, sans capacit
 
 `entry.run` refuse de démarrer en `root` (D-064). `restrict()` refuse de démarrer si une protection ne peut pas être posée. Toute modification de `core/sandbox.py` ou de ce qui l'appelle doit repasser la sonde `tests/security/test_sandbox.py`, aussi sur l'hôte (règle 17 de CLAUDE.md).
 
-En natif, les disques branchés en cours de route sont détectés à nouveau par `web/live.py` (`refresh_roots`), avec la même validation qu'au démarrage.
+En natif, les disques branchés en cours de route sont détectés à nouveau par la session (`app/session.py`, `Session.refresh_roots`), avec la même validation qu'au démarrage.
 
 ## Déroulement des traitements
 
@@ -109,7 +109,7 @@ Seules quatre fonctions lisent du contenu, toutes avec le même lecteur sûr (`d
 - l'**aperçu des images** : octets d'origine, type reconnu aux premiers octets, jamais de SVG ;
 - la **date des photos** (D-071) : au plus 256 Kio d'en-tête par photo, dans l'ordre physique du disque, une fois par inode, en réutilisant les dates des fichiers inchangés.
 
-### Les tâches de fond (`web/jobs.py`)
+### Les tâches de fond (`app/jobs.py`)
 
 `JobManager` ne fait tourner **qu'une tâche à la fois**. Une deuxième demande est refusée avec un message, jamais mise en attente. Il existe cinq sortes de tâches :
 
@@ -121,7 +121,7 @@ Seules quatre fonctions lisent du contenu, toutes avec le même lecteur sûr (`d
 | `ARCHIVE` | `start_archive` | une archive vérifiée (verrou `archive.lock`) |
 | `COMPACT` | `start_compact` | `VACUUM` de l'index, sous le verrou des analyses |
 
-Chaque tâche tourne dans un thread, garde la configuration du moment où elle a été demandée (même si les disques sont actualisés entre-temps), publie sa progression, et se termine avec un résultat (`Outcome`) qui porte l'adresse de la page à afficher. Le JavaScript interroge `/api/jobs/current` à intervalles réguliers et suit chaque sorte de tâche. Les verrous `flock` empêchent une tâche web de tourner en même temps que la même tâche lancée en ligne de commande.
+Chaque tâche tourne dans un thread, garde la configuration du moment où elle a été demandée (même si les disques sont actualisés entre-temps), publie sa progression, et se termine avec un résultat (`Outcome`) qui dit ce qu'elle a produit (analyse, recherche, dossier lu), jamais une adresse de page : c'est l'interface qui choisit où aller ensuite (`web/jobview.py` pour le web ; un test le vérifie, D-075). Le JavaScript interroge `/api/jobs/current` à intervalles réguliers et suit chaque sorte de tâche. Les verrous `flock` empêchent une tâche web de tourner en même temps que la même tâche lancée en ligne de commande.
 
 ### Une commande proposée
 
@@ -175,12 +175,12 @@ Toute nouvelle requête qui parcourt un sous-arbre doit suivre le même modèle.
 
 | Fichier | Rôle |
 |---|---|
-| `app.py` | `create_app` : assemble les routes et les middlewares ; état partagé dans `app.state` (config, racines, tâches, détection en direct) |
+| `app.py` | `create_app` : assemble les routes et les middlewares ; état partagé : la session (`app/session.py` : config, racines, disques, archives, tâches, détection en direct) dans `app.state.session`, et le bouton Quitter |
 | `pages.py`, `templates/` | pages HTML ; `render()` ajoute le contexte commun (tâche en cours, archives, bouton Quitter…) |
 | `api.py` | API JSON sous `/api/` : tâches, commandes, panier, aperçu d'images ; connexion SQLite par requête (`get_db`) |
 | `exports.py` | exports JSON et CSV sous `/export/`, protégés contre l'injection de formules ; scripts de Ranger |
-| `jobs.py`, `live.py` | tâches de fond ; disques en direct (natif) |
-| `summaries.py`, `search_form.py` | lectures pour le bilan et la recherche (l'explorateur et le panier sont dans `app/`) |
+| `jobview.py` | une tâche de fond en JSON pour les pages, avec l'adresse de son résultat |
+| `search_form.py` | lecture du formulaire de recherche (l'explorateur, le panier et les résumés du bilan sont dans `app/`) |
 | `security.py` | contrôle de l'en-tête `Host` (contre le DNS rebinding), en-tête `X-TreeAudit-Request` et JSON exigés sur toute requête qui modifie, CSP stricte |
 | `static/app.js` | le JavaScript commun : tâches, sélections, commandes, panier, thème ; uniquement `textContent`, jamais de HTML injecté |
 | `static/similar_images.js` | chargé par la seule page des photos ressemblantes (D-069) : contrôle du navigateur, décodage, empreinte et vignette calculées par la page elle-même, envoi par lots, arrêt et reprise ; les mêmes bits dans Chromium, Firefox et WebKit |
@@ -205,10 +205,10 @@ FastAPI peut ouvrir la connexion d'une requête dans un thread et exécuter la r
 
 ### Ajouter une tâche de fond
 
-1. Une valeur dans `JobKind`, une méthode `start_…` dans `JobManager`, et un `Outcome` qui porte l'adresse du résultat.
+1. Une valeur dans `JobKind`, une méthode `start_…` dans `JobManager` (`app/jobs.py`), et un `Outcome` qui dit ce que la tâche a produit ; son adresse dans `web/jobview.py`.
 2. Une route `POST` dans `api.py` (le middleware exige l'en-tête anti-CSRF).
 3. Le suivi dans `setupJobMonitor` de `static/app.js`.
-4. Un test qui lance la tâche et attend sa fin (`client.app.state.jobs.wait()`).
+4. Un test qui lance la tâche et attend sa fin (`client.app.state.session.jobs.wait()`).
 
 ### Proposer une nouvelle commande
 

@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from treeaudit.app import summaries
 from treeaudit.core.config import RootConfig
 from treeaudit.db import scans
 from treeaudit.db.connection import connect_memory
@@ -19,7 +20,6 @@ from treeaudit.parasites.rules import load_default_rules
 from treeaudit.roots.mountinfo import MountTable
 from treeaudit.roots.validation import ValidationContext
 from treeaudit.scanner.runner import ScanRequest, run_scan
-from treeaudit.web import summaries
 
 
 @pytest.fixture

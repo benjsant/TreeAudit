@@ -3,22 +3,17 @@
 from __future__ import annotations
 
 import argparse
-import dataclasses
 import os
-from collections.abc import Sequence
 
 from treeaudit.archive.destination import ArchiveDirReason, evaluate_archive_dir
 from treeaudit.cli.common import EXIT_OK, load_with_disks, logger
-from treeaudit.core.config import CONTAINER_BIND_HOST, AppConfig, is_container_mode
+from treeaudit.core.config import CONTAINER_BIND_HOST, is_container_mode
 from treeaudit.core.datadir import prepare_data_dir
-from treeaudit.roots.external import DISKS_ENV_VAR, ExternalDisk
+from treeaudit.roots.external import DISKS_ENV_VAR
 from treeaudit.roots.mountinfo import read_mountinfo
 from treeaudit.roots.registry import (
-    RootStatus,
     current_home,
     evaluate_roots,
-    with_external_disks,
-    with_personal_folder,
 )
 
 
@@ -27,6 +22,7 @@ def serve(args: argparse.Namespace) -> int:
     """Start the local web interface (127.0.0.1 natively, D-010)."""
     import uvicorn
 
+    from treeaudit.app.session import Session, live_detection
     from treeaudit.web.app import create_app
 
     config, disks = load_with_disks(args)
@@ -50,15 +46,6 @@ def serve(args: argparse.Namespace) -> int:
     def stop() -> None:
         servers[0].should_exit = True
 
-    declared = dataclasses.replace(config, roots=config.declared_roots)
-
-    def detect() -> tuple[AppConfig, tuple[RootStatus, ...], Sequence[ExternalDisk]]:
-        """Natively, the machine's mounts are seen live: same detection as at startup."""
-        mounts = read_mountinfo()
-        found, found_disks = with_external_disks(declared, mounts, os.environ)
-        found = with_personal_folder(found, os.environ, current_home())
-        return found, evaluate_roots(found, mounts, current_home()), found_disks
-
     app = create_app(
         config,
         statuses,
@@ -67,7 +54,7 @@ def serve(args: argparse.Namespace) -> int:
         # In Docker, ./treeaudit stops the containers; natively there may be no terminal.
         quit=None if config.container_mode else stop,
         # In Docker the container only sees what was mounted at its start.
-        detect=None if config.container_mode else detect,
+        detect=None if config.container_mode else live_detection(config),
     )
     servers.append(
         uvicorn.Server(
@@ -86,8 +73,9 @@ def serve(args: argparse.Namespace) -> int:
     )
     servers[0].run()
     # Let a cancelled job clean up (an archive removes its partial file).
-    app.state.jobs.cancel()
-    app.state.jobs.wait()
+    session: Session = app.state.session
+    session.jobs.cancel()
+    session.jobs.wait()
     return EXIT_OK
 
 

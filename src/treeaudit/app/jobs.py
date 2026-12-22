@@ -1,5 +1,5 @@
-"""Background jobs for the web interface: one scan, duplicate analysis, reading
-of photo dates or archive at a time.
+"""Background jobs: one scan, duplicate analysis, reading of photo dates,
+archive or compaction at a time, whatever the interface.
 
 Jobs reuse the engine entry points (execute_scan, execute_duplicates,
 execute_photo_dates, execute_archive), which take the data-directory locks: a job started while the
@@ -15,10 +15,10 @@ import os
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any
 
+from treeaudit.app import summaries
 from treeaudit.archive.destination import ARCHIVE_DIR_MESSAGES, ArchiveDirRejectedError
 from treeaudit.archive.runner import (
     ArchiveOutcome,
@@ -33,7 +33,6 @@ from treeaudit.core.errors import TreeAuditError
 from treeaudit.core.sizes import human_size
 from treeaudit.db import scans as scans_db
 from treeaudit.db.connection import connect
-from treeaudit.duplicates.reader import GONE_MESSAGE
 from treeaudit.duplicates.runner import DupOptions, DupOutcome, DupProgress, execute_duplicates
 from treeaudit.photos.runner import DatesOutcome, DatesProgress, execute_photo_dates
 from treeaudit.roots.mountinfo import MountTable
@@ -41,7 +40,6 @@ from treeaudit.roots.validation import REASON_MESSAGES, RootRejectedError
 from treeaudit.scanner.models import ScanStatus
 from treeaudit.scanner.runner import ScanOutcome, ScanProgress, ScanRequest, execute_scan
 from treeaudit.scanner.walker import parse_subpath
-from treeaudit.web import summaries
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +61,6 @@ class CompactOutcome:
     status: ScanStatus
     before: int
     after: int
-    result_url: str = "/?compacte="
 
 
 @dataclass(slots=True)
@@ -99,100 +96,14 @@ class Job:
     outcome: Outcome | None = None
     error: str | None = None
     thread: threading.Thread | None = None
+    return_to: str | None = None
+    """Where the interface goes once the job is done, chosen by the interface
+    itself; never read here."""
 
     @property
     def running(self) -> bool:
         """Not finished yet, whatever the cancellation asked."""
         return self.finished_at is None
-
-    def snapshot(self) -> dict[str, Any]:
-        """JSON-friendly state for the API (no host path)."""
-        data: dict[str, Any] = {
-            "id": self.id,
-            "kind": self.kind.value,
-            "label": self.label,
-            "running": self.running,
-            "cancel_requested": self.cancel.is_set(),
-            "elapsed": round((self.finished_at or time.time()) - self.started_at, 1),
-            "error": self.error,
-        }
-        progress = self.progress
-        if isinstance(progress, ScanProgress):
-            data["progress"] = {
-                "entries": progress.entries,
-                "errors": progress.errors,
-                "exclusions": progress.exclusions,
-                "current_dir": progress.current_dir,
-            }
-            data["scan_id"] = progress.scan_id
-        elif isinstance(progress, StepProgress):
-            data["progress"] = {
-                "stage": progress.stage,
-                "done": progress.done,
-                "total": progress.total,
-            }
-        elif isinstance(progress, DatesProgress):
-            data["progress"] = {
-                "stage": progress.stage,
-                "total": progress.total,
-                "reused": progress.reused,
-                "stage_done": progress.stage_done,
-                "stage_total": progress.stage_total,
-                "dated": progress.dated,
-                "errors": progress.errors,
-            }
-        elif isinstance(progress, ArchiveProgress):
-            data["progress"] = {
-                "stage": progress.stage.value,
-                "entries_total": progress.entries_total,
-                "entries_done": progress.entries_done,
-                "bytes_total": progress.bytes_total,
-                "bytes_read": progress.bytes_read,
-                "bytes_verified": progress.bytes_verified,
-                "problems": progress.problems,
-            }
-        else:
-            data["progress"] = {
-                "stage": progress.stage,
-                "candidates": progress.candidates,
-                "files_hashed": progress.files_hashed,
-                "bytes_read": progress.bytes_read,
-                "errors": progress.errors,
-                "stage_done": progress.stage_done,
-                "stage_total": progress.stage_total,
-                "stage_bytes_done": progress.stage_bytes_done,
-                "stage_bytes_total": progress.stage_bytes_total,
-            }
-            data["run_id"] = progress.run_id
-        if self.outcome is not None:
-            data["status"] = self.outcome.status.value
-        if isinstance(self.outcome, ArchiveOutcome):
-            data["archive"] = _archive_result(self.outcome)
-        if isinstance(self.outcome, CompactOutcome):
-            data["result_url"] = self.outcome.result_url + str(self.id)
-        if isinstance(self.outcome, DatesOutcome):
-            data["result_url"] = self.outcome.result_url
-        if isinstance(self.outcome, DupOutcome | DatesOutcome) and self.outcome.failure:
-            # Only the message written for the user; an internal error (its
-            # text may hold a path) stays in the log.
-            known = self.outcome.failure == GONE_MESSAGE
-            data["failure"] = GONE_MESSAGE if known else "erreur interne, voir le journal"
-        return data
-
-
-def _archive_result(outcome: ArchiveOutcome) -> dict[str, Any]:
-    """Archive outcome for the page. The path is the one the user chose (display only)."""
-    return {
-        "path": outcome.archive_path_shown,
-        "verified": outcome.verified,
-        "same_disk": outcome.same_disk,
-        "entries": outcome.entries,
-        "bytes_read": outcome.bytes_read,
-        "archive_size": outcome.archive_size,
-        "failure": outcome.failure,
-        "problem_count": outcome.problem_count,
-        "problems": [{"path": p.path, "message": p.message} for p in outcome.problems],
-    }
 
 
 def _error_message(exc: TreeAuditError) -> str:
@@ -212,7 +123,7 @@ def _error_message(exc: TreeAuditError) -> str:
 
 
 class JobManager:
-    """Starts the jobs of the web interface, one at a time, each in its own
+    """Starts the background jobs, one at a time, each in its own
     thread. The mount table and the personal folder are read again when a
     job starts: disks may have come or gone since the server started."""
 
@@ -325,21 +236,24 @@ class JobManager:
 
         return self._start(job, work)
 
-    def start_photo_dates(self, scan_id: int, start_id: int, *, back_to: str | None = None) -> Job:
+    def start_photo_dates(
+        self, scan_id: int, start_id: int, *, return_to: str | None = None
+    ) -> Job:
         """Read the dates the photos below a folder of a recorded scan were
-        taken (D-071), then go back to Ranger on that folder (``back_to``: the
-        Ranger page with the user's adjustments, built by the caller)."""
+        taken (D-071). ``return_to``: see ``Job``; the interface goes back to
+        Ranger on that folder, with the user's adjustments."""
         progress = DatesProgress()
         job = Job(
             id=next(self._ids),
             kind=JobKind.PHOTO_DATES,
             label="Lecture des dates de prise de vue",
             progress=progress,
+            return_to=return_to,
         )
         config = self.config
 
         def work(j: Job) -> DatesOutcome:
-            outcome = execute_photo_dates(
+            return execute_photo_dates(
                 config,
                 scan_id,
                 start_id,
@@ -348,7 +262,6 @@ class JobManager:
                 cancel=j.cancel,
                 progress=progress,
             )
-            return outcome if back_to is None else replace(outcome, result_url=back_to)
 
         return self._start(job, work)
 
