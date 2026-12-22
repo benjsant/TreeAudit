@@ -17,9 +17,9 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response, StreamingResponse
 
 from treeaudit import __version__
-from treeaudit.app import queries
 from treeaudit.app.analyses import root_display
 from treeaudit.db import dupes as dupes_db
+from treeaudit.db import nodes as nodes_db
 from treeaudit.db import scans as scans_db
 from treeaudit.db.connection import connect
 from treeaudit.duplicates.groups import load_groups
@@ -308,9 +308,9 @@ def _organize(
     scripts are built from the same plan, so undoing matches tidying."""
     scan = _scan(conn, scan_id)
     node = (
-        queries.start_node(conn, scan_id)
+        nodes_db.start_node(conn, scan_id)
         if dir_id is None
-        else queries.get_node(conn, scan_id, dir_id)
+        else nodes_db.get_node(conn, scan_id, dir_id)
     )
     if node is None or node.kind != "dir":
         raise HTTPException(404, "dossier inconnu")

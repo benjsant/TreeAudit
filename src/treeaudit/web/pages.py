@@ -24,13 +24,14 @@ from fastapi.responses import HTMLResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from treeaudit import __version__
-from treeaudit.app import explorer, formats, queries, summaries
+from treeaudit.app import explorer, formats, summaries
 from treeaudit.app.analyses import root_display
 from treeaudit.archive.listing import list_archives
 from treeaudit.core.config import ROOT_ID_PATTERN, AppConfig, RootConfig
 from treeaudit.core.datadir import index_size
 from treeaudit.core.sizes import is_sparse
 from treeaudit.db import dupes as dupes_db
+from treeaudit.db import nodes as nodes_db
 from treeaudit.db import photos as photos_db
 from treeaudit.db import scans as scans_db
 from treeaudit.duplicates.groups import load_groups
@@ -303,8 +304,8 @@ def job_page(request: Request, jobs: Jobs) -> Response:
 def summary_page(request: Request, scan_id: int, conn: Db, config: Config) -> Response:
     """The summary: what to clean, duplicates, where the space goes."""
     scan = _scan_or_404(conn, scan_id)
-    start = queries.start_node(conn, scan_id)
-    biggest = queries.children(conn, scan_id, start.entry_id, limit=5)[0] if start else []
+    start = nodes_db.start_node(conn, scan_id)
+    biggest = nodes_db.children(conn, scan_id, start.entry_id, limit=5)[0] if start else []
     parasites = summaries.parasites_summary(conn, scan_id)
 
     def dupes_summary(micro: bool) -> dict[str, Any] | None:
@@ -348,12 +349,12 @@ def space_page(
     its images as a gallery (D-046)."""
     scan = _scan_or_404(conn, scan_id)
     if dir is None:
-        node = queries.start_node(conn, scan_id)
+        node = nodes_db.start_node(conn, scan_id)
     else:
-        node = queries.get_node(conn, scan_id, dir)
+        node = nodes_db.get_node(conn, scan_id, dir)
     if node is None or node.kind != "dir":
         raise HTTPException(404, "Ce dossier n'existe pas dans cette analyse.")
-    nodes = explorer.sort_nodes(queries.all_children(conn, scan_id, node.entry_id), sort)
+    nodes = explorer.sort_nodes(nodes_db.all_children(conn, scan_id, node.entry_id), sort)
     images = [n for n in nodes if looks_like_image(n.kind, n.raw_path, n.size)]
     gallery = vue == "galerie" and bool(images)
     if gallery:
@@ -372,7 +373,7 @@ def space_page(
         scan=scan,
         title=analysis_title(config, scan),
         node=node,
-        crumbs=queries.breadcrumb(conn, scan_id, node),
+        crumbs=nodes_db.breadcrumb(conn, scan_id, node),
         children=shown,
         marks=marks,
         total_children=len(nodes),
@@ -395,7 +396,7 @@ def entry_page(request: Request, scan_id: int, entry_id: int, conn: Db, config: 
     if details is None:
         raise HTTPException(404, "Cet élément n'existe pas dans cette analyse.")
     parent = (
-        None if details.parent_id is None else queries.get_node(conn, scan_id, details.parent_id)
+        None if details.parent_id is None else nodes_db.get_node(conn, scan_id, details.parent_id)
     )
     return render(
         request,
@@ -405,7 +406,7 @@ def entry_page(request: Request, scan_id: int, entry_id: int, conn: Db, config: 
         entry=details,
         prefix=path_prefix(config, scan),
         parent=parent,
-        crumbs=queries.breadcrumb(conn, scan_id, parent) if parent is not None else [],
+        crumbs=nodes_db.breadcrumb(conn, scan_id, parent) if parent is not None else [],
         dupes_run=dupes_db.latest_run(conn, scan_id, micro=False),
         image=looks_like_image(details.kind, details.rel_path, details.size),
         sparse=details.kind == "file" and is_sparse(details.size, details.allocated_size),
@@ -503,7 +504,7 @@ def organize_page(
     come in the query string and are checked again before use."""
     scan = _scan_or_404(conn, scan_id)
     node = (
-        queries.start_node(conn, scan_id) if dir is None else queries.get_node(conn, scan_id, dir)
+        nodes_db.start_node(conn, scan_id) if dir is None else nodes_db.get_node(conn, scan_id, dir)
     )
     if node is None or node.kind != "dir":
         raise HTTPException(404, "Ce dossier n'existe pas dans cette analyse.")
@@ -553,7 +554,7 @@ def organize_page(
         scan=scan,
         title=analysis_title(config, scan),
         node=node,
-        crumbs=queries.breadcrumb(conn, scan_id, node),
+        crumbs=nodes_db.breadcrumb(conn, scan_id, node),
         plan=plan,
         error=error,
         folder=folder,
@@ -678,7 +679,7 @@ def similar_pair_page(
     """Two folders compared file by file: facts, then suppositions apart."""
     scan = _scan_or_404(conn, scan_id)
     for entry_id in (a_id, b_id):
-        node = queries.get_node(conn, scan_id, entry_id)
+        node = nodes_db.get_node(conn, scan_id, entry_id)
         if node is None or node.kind != "dir":
             raise HTTPException(404, "Ce dossier n'existe pas dans cette analyse.")
     if a_id == b_id:

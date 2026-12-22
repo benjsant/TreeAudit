@@ -1,4 +1,4 @@
-"""Read-only queries for the pages (space explorer, lists)."""
+"""The tree of an analysis, read from the index: a folder, its children, its path."""
 
 from __future__ import annotations
 

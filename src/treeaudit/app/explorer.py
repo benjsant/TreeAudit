@@ -16,8 +16,8 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
-from treeaudit.app.queries import Node
 from treeaudit.db import dupes as dupes_db
+from treeaudit.db.nodes import Node
 from treeaudit.duplicates.groups import guarded_places, protection_reason
 from treeaudit.parasites.cached import parasite_findings
 from treeaudit.parasites.detect import Finding

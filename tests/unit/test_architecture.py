@@ -67,7 +67,8 @@ ALLOWED: dict[str, set[str]] = {
         "similar",
     },
     "archive": {"core", "duplicates", "roots", "scanner"},
-    "db": {"scanner"},
+    # db -> core: a node shows the size of core.sizes (D-047).
+    "db": {"core", "scanner"},
     # projects: software is recognised by its content, as on the projects page (D-068).
     "duplicates": {"core", "db", "projects", "roots", "scanner", "shellcmd"},
     "filters": {"core", "db", "shellcmd"},
