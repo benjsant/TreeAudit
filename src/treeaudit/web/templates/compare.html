@@ -29,7 +29,7 @@
   </tr>
 {% endfor %}
 </table>
-<p class="muted small">Seuls les fichiers sont comparés, par leur chemin à partir de chaque dossier analysé. Un fichier renommé ou déplacé apparaît deux fois : seulement dans A, et seulement dans B. Des dates à moins de 2 secondes près comptent comme égales (clés USB et disques FAT les arrondissent).</p>
+<p class="muted small">Seuls les fichiers sont comparés, par leur chemin à partir de chaque dossier analysé. Un fichier déplacé qui a gardé son nom, sa taille et sa date est compté parmi les « probablement déplacés » ; renommé, il apparaît deux fois : seulement dans A, et seulement dans B. Des dates à moins de 2 secondes près comptent comme égales (clés USB et disques FAT les arrondissent).</p>
 
 <h2>{{ labels[status] }}</h2>
 {% if folder %}
@@ -40,7 +40,7 @@
   <tr><th scope="col">Fichier</th><th scope="col" class="num">Dans A</th><th scope="col" class="num">Dans B</th></tr>
   {% for f in folder.files %}{% set held = f.b if status.value == "only_b" else f.a %}
   <tr>
-    <td class="path"><a href="/scans/{{ holder.scan.id }}/entries/{{ held.entry_id }}">📄 {{ f.name }}</a></td>
+    <td class="path"><a href="/scans/{{ holder.scan.id }}/entries/{{ held.entry_id }}">📄 {{ f.name }}</a>{% if f.moved_to is not none %}<br><span class="muted small">dans B : <a href="/scans/{{ b.scan.id }}/entries/{{ f.b.entry_id }}">{{ b.title }}/{{ f.moved_to }}</a></span>{% endif %}</td>
     {% for seen in [f.a, f.b] %}
     <td class="num">{% if seen %}{{ seen.size | size }}<br><span class="muted small">{{ seen.mtime_ns | datetime }}</span>{% else %}<span class="muted">absent</span>{% endif %}</td>
     {% endfor %}

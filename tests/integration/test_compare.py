@@ -61,6 +61,10 @@ def folders(tmp_path: Path) -> tuple[Path, Path]:
     put(orig / f"{FORMULA}.txt", b"a formula for a name")
     put(copy / "clash" / "inner.txt", b"only in the copy")
     put(copy / "sub" / "extra.txt", b"only in the copy")
+    put(orig / "old" / "moved.jpg", b"moved to another folder")
+    put(copy / "new" / "moved.jpg", b"moved to another folder")
+    put(orig / "old" / "late.jpg", b"same name and size, later date")
+    put(copy / "new" / "late.jpg", b"same name and size, later date", T + 10)
     return orig, copy
 
 
@@ -123,6 +127,9 @@ EXPECTED = {
     f"{FORMULA}.txt".encode(): Status.ONLY_A,
     b"clash/inner.txt": Status.ONLY_B,
     b"sub/extra.txt": Status.ONLY_B,
+    b"old/moved.jpg": Status.MOVED,
+    b"old/late.jpg": Status.ONLY_A,
+    b"new/late.jpg": Status.ONLY_B,
     b"x-y.txt": Status.SAME,
     b"x.y": Status.SAME,
     b"x/y.txt": Status.SAME,
@@ -133,15 +140,21 @@ EXPECTED = {
 
 
 def test_every_file_gets_its_status(conn: sqlite3.Connection, scans: tuple[int, int]) -> None:
-    found = {f.rel_path: f.status for f in diff.all_files(conn, pair(conn, scans))}
-    assert found == EXPECTED
+    compared = pair(conn, scans)
+    found = list(diff.all_files(conn, compared, diff.summary(conn, compared).moves))
+    assert {f.rel_path: f.status for f in found} == EXPECTED
+    moved = next(f for f in found if f.status is Status.MOVED)
+    assert moved.moved_to == b"new/moved.jpg"
+    assert moved.a is not None and moved.b is not None and moved.a.size == moved.b.size
 
 
 def test_the_totals_count_the_size_of_the_side_that_holds_the_files(
     conn: sqlite3.Connection, scans: tuple[int, int]
 ) -> None:
     counted = diff.summary(conn, pair(conn, scans))
-    assert counted.totals[Status.ONLY_B] == diff.Total(2, 2 * len(b"only in the copy"))
+    late = len(b"same name and size, later date")
+    assert counted.totals[Status.ONLY_B] == diff.Total(3, 2 * len(b"only in the copy") + late)
+    assert counted.totals[Status.MOVED] == diff.Total(1, len(b"moved to another folder"))
     assert counted.totals[Status.DIFFERENT] == diff.Total(1, 3)  # A's size
     assert sum(t.files for t in counted.totals.values()) == len(EXPECTED)
     # Each status's folders hold exactly its files.
@@ -158,7 +171,7 @@ def test_one_folder_alone_says_what_the_whole_comparison_says(
         listed = {
             f.rel_path
             for group in counted.folders[status]
-            for f in diff.files_in(conn, compared, status, group.folder_id)
+            for f in diff.files_in(conn, compared, status, group.folder_id, counted.moves)
         }
         assert listed == {path for path, s in EXPECTED.items() if s is status}, status
 
@@ -167,10 +180,11 @@ def test_a_folder_of_another_analysis_shows_nothing(
     conn: sqlite3.Connection, scans: tuple[int, int]
 ) -> None:
     compared = pair(conn, scans)
-    assert diff.files_in(conn, compared, Status.ONLY_A, 10**9) == []
+    moves = diff.summary(conn, compared).moves
+    assert diff.files_in(conn, compared, Status.ONLY_A, 10**9, moves) == []
     assert diff.folder_path(conn, compared.a, 10**9) is None
-    a_file = next(f.a for f in diff.all_files(conn, compared) if f.a is not None)
-    assert diff.files_in(conn, compared, Status.SAME, a_file.entry_id) == []  # not a folder
+    a_file = next(f.a for f in diff.all_files(conn, compared, moves) if f.a is not None)
+    assert diff.files_in(conn, compared, Status.SAME, a_file.entry_id, moves) == []
 
 
 def seen(size: int, mtime_s: float) -> Seen:
@@ -337,9 +351,9 @@ def test_the_view_pages_folders_and_files(
     monkeypatch.setattr(compare_app, "FILES_PER_PAGE", 1)
     a, b = scans
     first = client.get(f"/compare?a={a}&b={b}&voir=only_a").text
-    assert "Page 1 sur 3" in first  # sub, the hostile folder, the starting folder
+    assert "Page 1 sur 4" in first  # sub, old, the hostile folder, the starting folder
     last = client.get(f"/compare?a={a}&b={b}&voir=only_a&page=99").text
-    assert "Page 3 sur 3" in last
+    assert "Page 4 sur 4" in last
 
 
 def test_comparison_refusals(client: TestClient, scans: tuple[int, int]) -> None:
@@ -386,7 +400,8 @@ def test_the_comparison_is_counted_once_then_forgotten_with_either_analysis(
 
     client.get(f"/compare?a={a}&b={b}")
     client.get(f"/compare?a={b}&b={a}")
-    assert sorted(cached()) == sorted([f"compare:{a}:{b}:1", f"compare:{b}:{a}:1"])
+    version = compare_app.CACHE_VERSION
+    assert sorted(cached()) == sorted([f"compare:{a}:{b}:{version}", f"compare:{b}:{a}:{version}"])
     assert client.post(f"/api/scans/{b}/forget", json={}, headers=CSRF).status_code == 200
     assert cached() == []
 
@@ -397,11 +412,22 @@ def test_csv_export(client: TestClient, scans: tuple[int, int]) -> None:
     assert response.status_code == 200
     assert "attachment" in response.headers["content-disposition"]
     rows = list(csv.reader(io.StringIO(response.text)))
-    assert rows[0] == ["path", "status", "size_a", "mtime_ns_a", "size_b", "mtime_ns_b"]
+    assert rows[0] == [
+        "path",
+        "status",
+        "size_a",
+        "mtime_ns_a",
+        "size_b",
+        "mtime_ns_b",
+        "moved_to",
+    ]
     by_path = {row[0]: row for row in rows[1:]}
     assert len(by_path) == len(EXPECTED)
     assert by_path["sub/extra.txt"][1:4] == ["only_b", "", ""]
     assert by_path["caf\\xe9.txt"][1] == "only_a"
+    assert by_path["old/moved.jpg"][1] == "moved"
+    assert by_path["old/moved.jpg"][6] == "new/moved.jpg"
+    assert "new/moved.jpg" not in by_path  # given with A's file, not on its own
     # A name read as a formula by a spreadsheet is neutralised.
     assert by_path[f"'{FORMULA}.txt"][1] == "only_a"
     assert all(not row[0].startswith(("=", "+", "-", "@")) for row in rows[1:])
@@ -411,3 +437,58 @@ def test_seen_of_a_diff_is_the_side_that_holds_it() -> None:
     one = seen(1, 0)
     assert FileDiff(b"x", Status.ONLY_B, None, one).held is one
     assert FileDiff(b"x", Status.ONLY_A, one, None).held is one
+
+
+# --- files probably moved --------------------------------------------------------------------
+
+
+def lone(name: bytes, entry_id: int, size: int, mtime_s: float) -> diff.Lone:
+    return diff.Lone(name, Seen(entry_id, 1, size, int(mtime_s * 1e9)))
+
+
+def test_lone_files_are_paired_one_to_one_by_name_size_and_date() -> None:
+    a = [
+        lone(b"a.txt", 1, 5, 0),
+        lone(b"dup.txt", 2, 5, 0),
+        lone(b"dup.txt", 3, 5, 0),
+        lone(b"late.txt", 4, 5, 0),
+        lone(b"other.txt", 5, 5, 0),
+    ]
+    b = [
+        lone(b"dup.txt", 12, 5, 1.5),
+        lone(b"late.txt", 14, 5, 2),
+        lone(b"other.txt", 15, 6, 0),
+        lone(b"z.txt", 16, 5, 0),
+    ]
+    pairs = [(x.seen.entry_id, y.seen.entry_id) for x, y in diff.pair_lone(a, b)]
+    assert pairs == [(2, 12)]  # one copy each; 2 s apart is not the same date; other size
+
+
+def test_pairing_is_linear_for_thousands_of_files_sharing_a_name() -> None:
+    """npm gives every file the same date: thousands of identical licence
+    files must not be compared each with each."""
+    import time
+
+    a = [lone(b"LICENSE", i, 1077, 0) for i in range(20_000)]
+    b = [lone(b"LICENSE", 100_000 + i, 1077, 0) for i in range(20_000)]
+    started = time.perf_counter()
+    assert sum(1 for _ in diff.pair_lone(a, b)) == 20_000
+    assert time.perf_counter() - started < 5
+
+
+def test_the_bilan_offers_to_compare(client: TestClient, scans: tuple[int, int]) -> None:
+    assert f'href="/compare?a={scans[0]}"' in client.get(f"/scans/{scans[0]}").text
+    page = client.get(f"/compare?a={scans[0]}").text
+    assert f'<option value="{scans[0]}" selected>' in page
+
+
+def test_a_moved_file_shows_where_b_has_it(
+    client: TestClient, conn: sqlite3.Connection, scans: tuple[int, int]
+) -> None:
+    a, b = scans
+    counted = diff.summary(conn, pair(conn, scans))
+    assert counted.totals[Status.MOVED].files == 1
+    folder = counted.folders[Status.MOVED][0].folder_id
+    page = client.get(f"/compare?a={a}&b={b}&voir=moved&dossier={folder}").text
+    assert "moved.jpg" in page
+    assert "dans B : " in page and "copy/new/moved.jpg" in page

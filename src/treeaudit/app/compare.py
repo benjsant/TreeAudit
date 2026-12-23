@@ -23,12 +23,13 @@ from treeaudit.scanner.models import ScanStatus
 
 FOLDERS_PER_PAGE = 50
 FILES_PER_PAGE = 100
-CACHE_VERSION = "1"
+CACHE_VERSION = "2"
 """Bump when the statuses or their rules change (invalidates cached comparisons)."""
 
 LABELS = {
     Status.ONLY_A: "Seulement dans A",
     Status.ONLY_B: "Seulement dans B",
+    Status.MOVED: "Probablement déplacés",
     Status.DIFFERENT: "Taille différente",
     Status.SAME_SIZE: "Même taille, date différente",
     Status.SAME: "Identiques",
@@ -36,6 +37,8 @@ LABELS = {
 HINTS = {
     Status.ONLY_A: "absents de B : à copier si B est ta sauvegarde",
     Status.ONLY_B: "absents de A : ajoutés dans B, ou effacés de A depuis",
+    Status.MOVED: "même nom, même taille et même date, mais dans un autre dossier de B : "
+    "une supposition, le contenu n'a pas été relu",
     Status.DIFFERENT: "le même nom, mais pas le même contenu",
     Status.SAME_SIZE: "probablement identiques : la copie n'a pas gardé les dates, "
     "ou le fichier a changé sans changer de taille",
@@ -133,6 +136,7 @@ def summary(conn: sqlite3.Connection, pair: Pair) -> Summary:
                 Status(s): [FolderGroup(*g) for g in groups]
                 for s, groups in cached["folders"].items()
             },
+            moves={int(a): b for a, b in cached["moves"]},
         )
     found = diff.summary(conn, pair)
     cache.put(
@@ -144,6 +148,7 @@ def summary(conn: sqlite3.Connection, pair: Pair) -> Summary:
                 s.value: [[g.folder_id, g.files, g.size] for g in groups]
                 for s, groups in found.folders.items()
             },
+            "moves": [[a, b] for a, b in found.moves.items()],
         },
     )
     return found
@@ -171,6 +176,8 @@ class FileLine:
     name: str
     a: diff.Seen | None
     b: diff.Seen | None
+    moved_to: str | None
+    """Probably moved: where B has it, below B's starting folder."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -250,14 +257,19 @@ def comparison(
     else:
         if not any(g.folder_id == folder_id for g in groups):
             raise NotFoundError("ce dossier n'a pas de fichier dans cette catégorie")
-        files = diff.files_in(conn, pair, status, folder_id)
+        files = diff.files_in(conn, pair, status, folder_id, counted.moves)
         file_page, file_pages = _pages(len(files), FILES_PER_PAGE, page)
         path = diff.folder_path(conn, holder, folder_id)
         detail = FolderDetail(
             folder_id=folder_id,
             path="" if path is None else _shown_path(path),
             files=[
-                FileLine(_shown_path(f.rel_path.rpartition(b"/")[2]), f.a, f.b)
+                FileLine(
+                    _shown_path(f.rel_path.rpartition(b"/")[2]),
+                    f.a,
+                    f.b,
+                    None if f.moved_to is None else _shown_path(f.moved_to),
+                )
                 for f in files[(file_page - 1) * FILES_PER_PAGE : file_page * FILES_PER_PAGE]
             ],
             count=len(files),

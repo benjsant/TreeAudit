@@ -72,6 +72,9 @@
   <input id="q" name="q" type="search" placeholder="une partie du nom, par exemple : facture">
   <button type="submit" class="button">Chercher</button>
 </form>
+{% if scan.status not in ("pending", "running") %}
+<div class="actions"><a class="button small" href="/compare?a={{ scan.id }}">⚖️ Comparer avec une autre analyse</a> <span class="muted small">une sauvegarde, un autre disque</span></div>
+{% endif %}
 
 <details class="tech">
   <summary>Détails techniques</summary>

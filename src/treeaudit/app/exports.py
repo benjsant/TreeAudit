@@ -22,6 +22,7 @@ from typing import Any
 from treeaudit import __version__
 from treeaudit.app.analyses import get_scan, root_display
 from treeaudit.app.compare import pair_of
+from treeaudit.app.compare import summary as compare_summary
 from treeaudit.app.errors import InvalidRequestError, NotFoundError
 from treeaudit.compare import diff
 from treeaudit.core.config import AppConfig
@@ -144,13 +145,15 @@ def entries_csv(conn: sqlite3.Connection, data_dir: str, scan_id: int) -> Export
 
 def compare_csv(conn: sqlite3.Connection, data_dir: str, a_id: int, b_id: int) -> Export:
     """Every compared path of two analyses (D-079), below their starting
-    folders, with its status and what each analysis knows of it."""
+    folders, with its status and what each analysis knows of it; for a file
+    probably moved, where B has it."""
     pair = pair_of(conn, a_id, b_id)
+    moves = compare_summary(conn, pair).moves
 
     def rows() -> Iterator[Sequence[Any]]:
         stream = connect(data_dir)
         try:
-            for found in diff.all_files(stream, pair):
+            for found in diff.all_files(stream, pair, moves):
                 a, b = found.a, found.b
                 yield (
                     display(found.rel_path)[0],
@@ -159,11 +162,12 @@ def compare_csv(conn: sqlite3.Connection, data_dir: str, a_id: int, b_id: int) -
                     None if a is None else a.mtime_ns,
                     None if b is None else b.size,
                     None if b is None else b.mtime_ns,
+                    None if found.moved_to is None else display(found.moved_to)[0],
                 )
         finally:
             stream.close()
 
-    header = ["path", "status", "size_a", "mtime_ns_a", "size_b", "mtime_ns_b"]
+    header = ["path", "status", "size_a", "mtime_ns_a", "size_b", "mtime_ns_b", "moved_to"]
     return _csv(f"treeaudit-compare{a_id}-{b_id}.csv", header, rows())
 
 
