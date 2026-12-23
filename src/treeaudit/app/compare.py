@@ -1,8 +1,10 @@
 """Comparing two analyses (D-079): what the screen shows, from the index alone.
 
 A is the reference, B what it is compared with (often: A the folder, B its
-backup). The comparison is counted once, then cached: both analyses are
-finished and never change; forgetting either erases it (db.scans.forget_scan).
+backup). The comparison is counted once, then kept: its summary in the cache,
+its files probably moved in ``compare_move`` (db/compare.py). Both analyses
+are finished and never change; forgetting either erases both
+(db.scans.forget_scan, and the foreign keys).
 """
 
 from __future__ import annotations
@@ -12,11 +14,12 @@ from dataclasses import dataclass
 
 from treeaudit.app import formats
 from treeaudit.app.analyses import analysis_title, analysis_where, final_scan
-from treeaudit.app.errors import InvalidRequestError, NotFoundError
+from treeaudit.app.errors import ConflictError, InvalidRequestError, NotFoundError
 from treeaudit.compare import diff
 from treeaudit.compare.diff import FolderGroup, Pair, Status, Summary, Total
 from treeaudit.core.config import AppConfig
 from treeaudit.db import cache
+from treeaudit.db import compare as compare_db
 from treeaudit.db import scans as scans_db
 from treeaudit.db.scans import display
 from treeaudit.scanner.models import ScanStatus
@@ -136,22 +139,33 @@ def summary(conn: sqlite3.Connection, pair: Pair) -> Summary:
                 Status(s): [FolderGroup(*g) for g in groups]
                 for s, groups in cached["folders"].items()
             },
-            moves={int(a): b for a, b in cached["moves"]},
         )
-    found = diff.summary(conn, pair)
-    cache.put(
-        conn,
-        key,
-        {
+    # Which analyses are counted: one forgotten meanwhile gives its number to
+    # the next, and the result must not be kept under it.
+    scans = (
+        (pair.a.scan_id, str(final_scan(conn, pair.a.scan_id)["started_at"])),
+        (pair.b.scan_id, str(final_scan(conn, pair.b.scan_id)["started_at"])),
+    )
+    compare_db.start_pairs(conn)
+    try:
+        found = diff.summary(conn, pair, lambda pairs: compare_db.add_pairs(conn, pairs))
+        payload = {
             "totals": {s.value: [t.files, t.size] for s, t in found.totals.items()},
             "folders": {
                 s.value: [[g.folder_id, g.files, g.size] for g in groups]
                 for s, groups in found.folders.items()
             },
-            "moves": [[a, b] for a, b in found.moves.items()],
-        },
-    )
+        }
+        if not compare_db.keep(conn, scans, key, payload):
+            raise ConflictError("une des deux analyses a été oubliée pendant la comparaison")
+    finally:
+        compare_db.drop_pairs(conn)
     return found
+
+
+def moves(conn: sqlite3.Connection, pair: Pair) -> compare_db.StoredMoves:
+    """The files probably moved, as kept with the summary (count it first)."""
+    return compare_db.StoredMoves(conn, pair.a.scan_id, pair.b.scan_id)
 
 
 def _shown_path(path: bytes) -> str:
@@ -257,7 +271,7 @@ def comparison(
     else:
         if not any(g.folder_id == folder_id for g in groups):
             raise NotFoundError("ce dossier n'a pas de fichier dans cette catégorie")
-        files = diff.files_in(conn, pair, status, folder_id, counted.moves)
+        files = diff.files_in(conn, pair, status, folder_id, moves(conn, pair))
         file_page, file_pages = _pages(len(files), FILES_PER_PAGE, page)
         path = diff.folder_path(conn, holder, folder_id)
         detail = FolderDetail(

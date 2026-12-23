@@ -21,6 +21,7 @@ from typing import Any
 
 from treeaudit import __version__
 from treeaudit.app.analyses import get_scan, root_display
+from treeaudit.app.compare import moves as compare_moves
 from treeaudit.app.compare import pair_of
 from treeaudit.app.compare import summary as compare_summary
 from treeaudit.app.errors import InvalidRequestError, NotFoundError
@@ -148,12 +149,12 @@ def compare_csv(conn: sqlite3.Connection, data_dir: str, a_id: int, b_id: int) -
     folders, with its status and what each analysis knows of it; for a file
     probably moved, where B has it."""
     pair = pair_of(conn, a_id, b_id)
-    moves = compare_summary(conn, pair).moves
+    compare_summary(conn, pair)  # counted once: the files probably moved are kept with it
 
     def rows() -> Iterator[Sequence[Any]]:
         stream = connect(data_dir)
         try:
-            for found in diff.all_files(stream, pair, moves):
+            for found in diff.all_files(stream, pair, compare_moves(stream, pair)):
                 a, b = found.a, found.b
                 yield (
                     display(found.rel_path)[0],

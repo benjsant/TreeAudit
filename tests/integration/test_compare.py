@@ -6,7 +6,7 @@ import csv
 import io
 import os
 import sqlite3
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import closing
 from pathlib import Path
 
@@ -17,6 +17,7 @@ from treeaudit.app import compare as compare_app
 from treeaudit.compare import diff
 from treeaudit.compare.diff import FileDiff, Seen, Status
 from treeaudit.core.config import AppConfig, RootConfig
+from treeaudit.db import scans as scans_db
 from treeaudit.db.connection import connect, database_path
 from treeaudit.roots.mountinfo import MountTable
 from treeaudit.roots.registry import evaluate_roots
@@ -111,6 +112,27 @@ def conn(tmp_path: Path, scans: tuple[int, int]) -> Iterator[sqlite3.Connection]
         yield connection
 
 
+class Paired:
+    """The files paired as moved, kept in memory (the application keeps them in the index)."""
+
+    def __init__(self) -> None:
+        self.pairs: dict[int, int] = {}
+
+    def note(self, pairs: Sequence[tuple[int, int]]) -> None:
+        self.pairs.update(pairs)
+
+    def partner(self, a_entry: int) -> int | None:
+        return self.pairs.get(a_entry)
+
+    def is_paired_b(self, b_entry: int) -> bool:
+        return b_entry in self.pairs.values()
+
+
+def count(conn: sqlite3.Connection, compared: diff.Pair) -> tuple[diff.Summary, Paired]:
+    paired = Paired()
+    return diff.summary(conn, compared, paired.note), paired
+
+
 def pair(conn: sqlite3.Connection, scans: tuple[int, int]) -> diff.Pair:
     return diff.Pair(diff.side_of(conn, scans[0]), diff.side_of(conn, scans[1]))
 
@@ -141,7 +163,7 @@ EXPECTED = {
 
 def test_every_file_gets_its_status(conn: sqlite3.Connection, scans: tuple[int, int]) -> None:
     compared = pair(conn, scans)
-    found = list(diff.all_files(conn, compared, diff.summary(conn, compared).moves))
+    found = list(diff.all_files(conn, compared, count(conn, compared)[1]))
     assert {f.rel_path: f.status for f in found} == EXPECTED
     moved = next(f for f in found if f.status is Status.MOVED)
     assert moved.moved_to == b"new/moved.jpg"
@@ -151,7 +173,7 @@ def test_every_file_gets_its_status(conn: sqlite3.Connection, scans: tuple[int, 
 def test_the_totals_count_the_size_of_the_side_that_holds_the_files(
     conn: sqlite3.Connection, scans: tuple[int, int]
 ) -> None:
-    counted = diff.summary(conn, pair(conn, scans))
+    counted, _ = count(conn, pair(conn, scans))
     late = len(b"same name and size, later date")
     assert counted.totals[Status.ONLY_B] == diff.Total(3, 2 * len(b"only in the copy") + late)
     assert counted.totals[Status.MOVED] == diff.Total(1, len(b"moved to another folder"))
@@ -166,12 +188,12 @@ def test_one_folder_alone_says_what_the_whole_comparison_says(
     conn: sqlite3.Connection, scans: tuple[int, int]
 ) -> None:
     compared = pair(conn, scans)
-    counted = diff.summary(conn, compared)
+    counted, moves = count(conn, compared)
     for status in Status:
         listed = {
             f.rel_path
             for group in counted.folders[status]
-            for f in diff.files_in(conn, compared, status, group.folder_id, counted.moves)
+            for f in diff.files_in(conn, compared, status, group.folder_id, moves)
         }
         assert listed == {path for path, s in EXPECTED.items() if s is status}, status
 
@@ -180,7 +202,7 @@ def test_a_folder_of_another_analysis_shows_nothing(
     conn: sqlite3.Connection, scans: tuple[int, int]
 ) -> None:
     compared = pair(conn, scans)
-    moves = diff.summary(conn, compared).moves
+    _, moves = count(conn, compared)
     assert diff.files_in(conn, compared, Status.ONLY_A, 10**9, moves) == []
     assert diff.folder_path(conn, compared.a, 10**9) is None
     a_file = next(f.a for f in diff.all_files(conn, compared, moves) if f.a is not None)
@@ -255,7 +277,7 @@ def test_comparison_takes_constant_time_per_file(
         rows,
     )
     started = time.perf_counter()
-    counted = diff.summary(
+    counted, _ = count(
         conn, diff.Pair(diff.side_of(conn, 1_000_001), diff.side_of(conn, 1_000_002))
     )
     assert counted.totals[Status.SAME].files == 20_000
@@ -324,7 +346,7 @@ def test_files_of_a_folder(
     client: TestClient, conn: sqlite3.Connection, scans: tuple[int, int]
 ) -> None:
     a, b = scans
-    counted = diff.summary(conn, pair(conn, scans))
+    counted, _ = count(conn, pair(conn, scans))
     for status in Status:
         for group in counted.folders[status]:
             page = client.get(f"/compare?a={a}&b={b}&voir={status.value}&dossier={group.folder_id}")
@@ -402,8 +424,41 @@ def test_the_comparison_is_counted_once_then_forgotten_with_either_analysis(
     client.get(f"/compare?a={b}&b={a}")
     version = compare_app.CACHE_VERSION
     assert sorted(cached()) == sorted([f"compare:{a}:{b}:{version}", f"compare:{b}:{a}:{version}"])
+    moved = "SELECT count(*) FROM compare_move"
+    assert conn.execute(moved).fetchone()[0] == 2  # one file moved, in each direction
     assert client.post(f"/api/scans/{b}/forget", json={}, headers=CSRF).status_code == 200
     assert cached() == []
+    assert conn.execute(moved).fetchone()[0] == 0  # gone with the analysis (foreign keys)
+
+
+def test_an_analysis_forgotten_while_compared_is_not_kept_under_its_number(
+    client: TestClient,
+    tmp_path: Path,
+    scans: tuple[int, int],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Its number goes to the next analysis: a result kept under it would be wrong."""
+    a, b = scans
+    counted = diff.summary
+
+    def forgetting(*args: object, **kwargs: object) -> diff.Summary:
+        found = counted(*args, **kwargs)  # type: ignore[arg-type]
+        with closing(connect(str(tmp_path / "data"))) as other:
+            assert scans_db.forget_scan(other, b)
+        return found
+
+    monkeypatch.setattr(diff, "summary", forgetting)
+    response = client.get(f"/compare?a={a}&b={b}")
+    assert response.status_code == 409
+    assert "oubliée pendant la comparaison" in response.text
+    with closing(connect(str(tmp_path / "data"))) as check:
+        assert check.execute("SELECT count(*) FROM compare_move").fetchone()[0] == 0
+        assert (
+            check.execute(
+                "SELECT count(*) FROM summary_cache WHERE key LIKE 'compare:%'"
+            ).fetchone()[0]
+            == 0
+        )
 
 
 def test_csv_export(client: TestClient, scans: tuple[int, int]) -> None:
@@ -486,7 +541,7 @@ def test_a_moved_file_shows_where_b_has_it(
     client: TestClient, conn: sqlite3.Connection, scans: tuple[int, int]
 ) -> None:
     a, b = scans
-    counted = diff.summary(conn, pair(conn, scans))
+    counted, _ = count(conn, pair(conn, scans))
     assert counted.totals[Status.MOVED].files == 1
     folder = counted.folders[Status.MOVED][0].folder_id
     page = client.get(f"/compare?a={a}&b={b}&voir=moved&dossier={folder}").text

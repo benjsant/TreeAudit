@@ -206,4 +206,21 @@ _V6 = (
     """,
 )
 
-MIGRATIONS: tuple[tuple[str, ...], ...] = (_V1, _V2, _V3, _V4, _V5, _V6)
+# v7: files of A taken as probably moved in B by a comparison of two analyses
+# (D-079), one row per pair. Written once with the comparison's summary, read
+# file by file; gone with either analysis.
+_V7 = (
+    """
+    CREATE TABLE compare_move (
+        a_scan   INTEGER NOT NULL REFERENCES scan(id) ON DELETE CASCADE,
+        b_scan   INTEGER NOT NULL REFERENCES scan(id) ON DELETE CASCADE,
+        a_entry  INTEGER NOT NULL,
+        b_entry  INTEGER NOT NULL,
+        PRIMARY KEY (a_scan, b_scan, a_entry)
+    ) WITHOUT ROWID
+    """,
+    "CREATE UNIQUE INDEX compare_move_by_b ON compare_move (a_scan, b_scan, b_entry)",
+    "CREATE INDEX compare_move_by_b_scan ON compare_move (b_scan)",
+)
+
+MIGRATIONS: tuple[tuple[str, ...], ...] = (_V1, _V2, _V3, _V4, _V5, _V6, _V7)

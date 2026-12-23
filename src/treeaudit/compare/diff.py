@@ -31,10 +31,11 @@ alone through the parent links, which are indexed.
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from itertools import groupby
+from typing import Protocol
 
 SAME_TIME_NS = 2_000_000_000
 """Dates closer than this count as equal: FAT and exFAT keep them to 2 s."""
@@ -135,12 +136,24 @@ class FolderGroup:
 
 @dataclass(frozen=True, slots=True)
 class Summary:
-    """Every status, its total and its folders, biggest first; and the files
-    of A taken as moved, with B's file found for each (entry numbers)."""
+    """Every status, its total and its folders, biggest first."""
 
     totals: dict[Status, Total]
     folders: dict[Status, list[FolderGroup]]
-    moves: dict[int, int]
+
+
+class Moves(Protocol):
+    """The files paired as probably moved when the summary was counted."""
+
+    def partner(self, a_entry: int) -> int | None:
+        """B's file paired with a file of A, if any."""
+
+    def is_paired_b(self, b_entry: int) -> bool:
+        """Whether a file of B is paired with a file of A."""
+
+
+NotePairs = Callable[[Sequence[tuple[int, int]]], None]
+"""Receives the pairs (A's entry, B's entry) as they are found, in batches."""
 
 
 def side_of(conn: sqlite3.Connection, scan_id: int) -> Side:
@@ -293,7 +306,7 @@ class _Counter:
         if group[0] == 0:
             del self.groups[status][seen.folder_id]
 
-    def summary(self, moves: dict[int, int]) -> Summary:
+    def summary(self) -> Summary:
         return Summary(
             totals={status: Total(files, size) for status, (files, size) in self.totals.items()},
             folders={
@@ -303,13 +316,13 @@ class _Counter:
                 )
                 for status, found in self.groups.items()
             },
-            moves=moves,
         )
 
 
-def summary(conn: sqlite3.Connection, pair: Pair) -> Summary:
+def summary(conn: sqlite3.Connection, pair: Pair, note_pairs: NotePairs) -> Summary:
     """The comparison of two analyses, counted: two passes over the index,
-    the second over the files found on one side only."""
+    the second over the files found on one side only. The files paired as
+    probably moved go to ``note_pairs``, never all held in memory."""
     counter = _Counter()
     conn.execute("DROP TABLE IF EXISTS temp.compare_lone")
     conn.execute(
@@ -320,15 +333,20 @@ def summary(conn: sqlite3.Connection, pair: Pair) -> Summary:
     try:
         for diff in _noting_lone(conn, merge(_files(conn, pair.a), _files(conn, pair.b))):
             counter.add(diff.status, diff.held)
-        moves = {}
+        pending: list[tuple[int, int]] = []
         for a, b in pair_lone(_lone(conn, "a"), _lone(conn, "b")):
-            moves[a.seen.entry_id] = b.seen.entry_id
+            pending.append((a.seen.entry_id, b.seen.entry_id))
+            if len(pending) >= _BATCH:
+                note_pairs(pending)
+                pending = []
             counter.add(Status.ONLY_A, a.seen, -1)
             counter.add(Status.ONLY_B, b.seen, -1)
             counter.add(Status.MOVED, a.seen)
+        if pending:
+            note_pairs(pending)
     finally:
         conn.execute("DROP TABLE IF EXISTS temp.compare_lone")
-    return counter.summary(moves)
+    return counter.summary()
 
 
 # --- with the moves known --------------------------------------------------------------------
@@ -344,22 +362,27 @@ def _seen_at(conn: sqlite3.Connection, side: Side, entry_id: int) -> tuple[bytes
     return side.relative(bytes(row[0])), Seen(entry_id, row[1], row[2], row[3])
 
 
-def _moved(
-    conn: sqlite3.Connection, pair: Pair, diff: FileDiff, moves: Mapping[int, int]
-) -> FileDiff:
-    path, seen = _seen_at(conn, pair.b, moves[diff.held.entry_id])
-    return FileDiff(diff.rel_path, Status.MOVED, diff.a, seen, moved_to=path)
+def _with_moves(
+    conn: sqlite3.Connection, pair: Pair, diff: FileDiff, moves: Moves
+) -> FileDiff | None:
+    """A diff as the summary counted it: a lone file of A paired with one of B
+    is MOVED; a lone file of B so paired is given with A's (None)."""
+    if diff.status is Status.ONLY_A:
+        partner = moves.partner(diff.held.entry_id)
+        if partner is not None:
+            path, seen = _seen_at(conn, pair.b, partner)
+            return FileDiff(diff.rel_path, Status.MOVED, diff.a, seen, moved_to=path)
+    elif diff.status is Status.ONLY_B and moves.is_paired_b(diff.held.entry_id):
+        return None
+    return diff
 
 
-def all_files(conn: sqlite3.Connection, pair: Pair, moves: Mapping[int, int]) -> Iterator[FileDiff]:
-    """Every compared path, sorted by path; ``moves`` from the summary. B's
-    file of a move is given with A's, not on its own."""
-    moved_b = set(moves.values())
+def all_files(conn: sqlite3.Connection, pair: Pair, moves: Moves) -> Iterator[FileDiff]:
+    """Every compared path, sorted by path; ``moves`` as kept with the summary."""
     for diff in merge(_files(conn, pair.a), _files(conn, pair.b)):
-        if diff.status is Status.ONLY_A and diff.held.entry_id in moves:
-            yield _moved(conn, pair, diff, moves)
-        elif diff.status is not Status.ONLY_B or diff.held.entry_id not in moved_b:
-            yield diff
+        found = _with_moves(conn, pair, diff, moves)
+        if found is not None:
+            yield found
 
 
 # --- one folder ------------------------------------------------------------------------------
@@ -405,11 +428,11 @@ def files_in(
     pair: Pair,
     status: Status,
     folder_id: int,
-    moves: Mapping[int, int],
+    moves: Moves,
 ) -> list[FileDiff]:
     """The files of ``status`` in one folder of the analysis that holds them
     (B for ONLY_B, A otherwise), sorted by name; empty if it is not a folder.
-    ``moves`` from the summary."""
+    ``moves`` as kept with the summary."""
     holder = pair.holder(status)
     other = pair.a if holder is pair.b else pair.b
     path = folder_path(conn, holder, folder_id)
@@ -418,17 +441,13 @@ def files_in(
     held = _folder_files(conn, holder.scan_id, folder_id)
     other_id = _find_folder(conn, other, path)
     others = {} if other_id is None else _folder_files(conn, other.scan_id, other_id)
-    moved_b = set(moves.values()) if status is Status.ONLY_B else set()
     found = []
     for name in sorted(held):
         a, b = (
             (held[name], others.get(name)) if holder is pair.a else (others.get(name), held[name])
         )
-        diff = FileDiff(path + b"/" + name if path else name, status_of(a, b), a, b)
-        if diff.status is Status.ONLY_A and diff.held.entry_id in moves:
-            diff = _moved(conn, pair, diff, moves)
-        elif diff.status is Status.ONLY_B and diff.held.entry_id in moved_b:
-            continue
-        if diff.status is status:
+        compared = FileDiff(path + b"/" + name if path else name, status_of(a, b), a, b)
+        diff = _with_moves(conn, pair, compared, moves)
+        if diff is not None and diff.status is status:
             found.append(diff)
     return found
