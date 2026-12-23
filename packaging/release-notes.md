@@ -1,8 +1,14 @@
 TreeAudit trie et explique le contenu de tes disques, **sans jamais rien supprimer ni modifier**. Il tourne sur ta machine, sans Internet.
 
-## TreeAudit 1.0.0
+## Nouveau dans la 1.1.0
 
-Première version stable. Elle reprend la 1.0.0-rc.6 sans rien changer à ce que tu vois ; le code a été réorganisé et relu entre-temps (plus de 1 300 tests).
+- **📄 Voir le texte d'un fichier** : la fiche d'un fichier texte (notes, `.txt`, `.md`, `.log`, `.csv`, code, configuration…) propose « Voir le texte ». TreeAudit montre le début du fichier (64 Kio au plus), en lecture seule, sans rien interpréter : une balise reste du texte, un caractère invisible ou piégé est écrit en clair. Un fichier binaire est refusé. Pour un fichier au nom de secret (`.env`, clé SSH, `.pem`…), il demande d'abord. Rien n'est gardé ni envoyé.
+- **TreeAudit n'ouvre ses pages qu'à toi** : sur un ordinateur partagé, un autre compte qui ouvre l'adresse de TreeAudit pendant qu'il tourne reçoit « Accès refusé ». C'est le système qui dit à qui appartient chaque connexion : rien à configurer, aucun mot de passe. (Pas en mode Docker.)
+- Essayée sur Fedora et sur Linux Mint 22.3, avec un vrai second compte.
+
+## Déjà dans la 1.0.0
+
+Première version stable.
 
 Ce que fait TreeAudit :
 
