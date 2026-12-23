@@ -72,6 +72,15 @@ def dupes_json(run_id: int, conn: Db) -> Response:
         return _download(exports.dupes_json(conn, run_id))
 
 
+@router.get("/compare.csv")
+def compare_csv(
+    conn: Db, config: Config, a: Annotated[int, Query(ge=1)], b: Annotated[int, Query(ge=1)]
+) -> Response:
+    """Every compared path of two analyses (D-079), streamed."""
+    with answered():
+        return _download(exports.compare_csv(conn, config.data_dir, a, b))
+
+
 @router.get("/scans/{scan_id}/search.csv")
 def search_csv(scan_id: int, conn: Db, form: Annotated[SearchForm, Query()]) -> Response:
     """The results of a search as CSV, with notes when partial or cut."""

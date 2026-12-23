@@ -952,3 +952,27 @@ Précise la mise en œuvre de D-024.
 - **Avant elle, D-077** : le serveur ne répond plus qu'au compte qui l'a lancé ; sans cela, un autre compte de la machine aurait pu lire le texte de fichiers que ses droits ne lui ouvrent pas.
 - **Vérifié** : tests du décodage (UTF-8, BOM, Windows-1252, binaire, UTF-16 refusé, caractère coupé, contrôles), de la lecture (64 Kio d'un gros fichier, fichier modifié, dossier remplacé par un lien, tube nommé refusé sans attendre, dossier privé, aucun descripteur perdu) et de la page (texte échappé, `</pre><script>` dans le contenu et un nom hostile, avertissement puis confirmation, refus, `no-store`, contenu absent du journal et du dossier de données). Deux sabotages (échappement retiré, avertissement sauté) sont bien détectés par les tests.
 - **Écarté** : lire le texte sur la fiche elle-même (il serait lu à chaque visite) ; un éditeur JavaScript (dépendance lourde, aucun gain pour 64 Kio) ; refuser tout nom de secret (l'utilisateur peut vouloir vérifier son propre `.env`).
+
+## D-079 — Comparer deux analyses, depuis l'index seul (2026-12-23)
+- **Demande** : savoir ce qui manque dans une sauvegarde, ou ce qui a changé entre deux disques analysés séparément (piste de la phase 7, « comparer deux analyses »).
+- **Décision** : une page **⚖️ Comparer deux analyses** (`/compare`), offerte sur l'accueil dès qu'il y a deux analyses. On y choisit A, la référence, et B, l'analyse comparée. Les fichiers sont associés par leur chemin **à partir du dossier de départ de chaque analyse**, en octets (D-014). Ainsi `2024/vacances.jpg` d'un dossier `Photos` se compare au même chemin d'une sauvegarde analysée entière, même si les deux dossiers n'ont pas le même nom. Chaque fichier reçoit un état :
+  - **seulement dans A** ;
+  - **seulement dans B** ;
+  - **taille différente** ;
+  - **même taille, date différente** (2 secondes ou plus d'écart) ;
+  - **identiques** : même taille et dates à moins de 2 secondes, car FAT et exFAT arrondissent à 2 secondes.
+
+  La page montre :
+  - le bilan de chaque état (nombre, place) ;
+  - pour l'état choisi, les dossiers qui en contiennent, les plus lourds d'abord (50 par page) ;
+  - dans chaque dossier, ses fichiers avec la taille et la date de chaque côté (100 par page) ;
+  - un bouton « ⇄ Inverser A et B » et un export CSV de tous les chemins comparés (`/export/compare.csv`, cellules protégées contre les formules).
+- **Rien n'est lu sur les disques** : seulement les noms, tailles et dates de l'index. « Identiques » ne veut donc pas dire « même contenu » ; la page le dit. Aucune commande n'est proposée.
+- **Ce qui est comparé** : seulement les fichiers. Les dossiers vides, les liens et les fichiers spéciaux ne le sont pas. Un fichier d'un côté et un dossier du même nom de l'autre donnent « seulement dans A » (et les fichiers du dossier, « seulement dans B »).
+- **Comment** : l'index n'a plus d'index des chemins, supprimé en v4 car il prenait 21 % de la base. Une jointure par chemin ferait dépendre la vitesse du planificateur de SQLite : mesurée à plus d'une minute pour 20 000 fichiers selon la forme de la requête. Les fichiers de chaque analyse sont donc lus **triés par chemin** et fusionnés en un seul passage, en mémoire constante (`compare/diff.py`). Un chemin qui ne suit pas l'ordre des octets arrête la comparaison plutôt que de mal associer deux fichiers. Le détail d'un dossier passe par les liens parent-enfant, qui sont indexés : le dossier de même chemin est retrouvé nom par nom.
+- **Cache** : les deux analyses sont terminées (une analyse en cours est refusée, 409) et ne changent plus. Le bilan et les dossiers de chaque état sont donc comptés une fois, puis gardés dans `summary_cache` (`compare:<A>:<B>:<version>`). « Oublier » l'une des deux analyses efface aussi ses comparaisons, car son numéro peut être redonné à une nouvelle analyse.
+- **Comparaison partielle** : si l'une des analyses n'est pas « terminée » ou a des éléments illisibles ou exclus, la page avertit que des fichiers peuvent apparaître à tort comme absents d'un côté.
+- **Mesuré** (SSD, analyses inventées) : 200 000 fichiers de chaque côté en 0,8 s, 1 000 000 en 4 s pour le premier affichage ; ensuite le cache, et 2 à 17 ms pour un dossier.
+- **Vérifié** : tests des cinq états, des deux formes de dossier de départ (sous-dossier et racine entière), d'un nom non UTF-8, d'un nom hostile, d'un nom en forme de formule, d'un fichier face à un dossier, de l'ordre des octets (`x-y`, `x.y`, `x/y`). Tests aussi : un dossier seul donne les mêmes fichiers que la comparaison entière, pagination, refus (même analyse, analyse inconnue, en cours), avertissement partiel, cache effacé avec l'analyse, export CSV, garde contre un plan quadratique. Deux sabotages (cache gardé après l'oubli, seuil des 2 secondes) sont bien détectés.
+- **Limites** : un fichier renommé ou déplacé apparaît deux fois, seulement dans A et seulement dans B ; le reconnaître par son contenu demanderait les empreintes des doublons des deux côtés, plus tard. La casse compte : `Photo.JPG` et `photo.jpg` sont deux fichiers, comme sous Linux.
+- **Écarté** : relire les fichiers pour comparer leur contenu (lent, et c'est le rôle des doublons) ; remettre l'index des chemins (21 % de la base pour une seule page) ; une jointure SQL (vitesse imprévisible, voir plus haut).

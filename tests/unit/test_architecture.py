@@ -37,6 +37,7 @@ ALLOWED: dict[str, set[str]] = {
     "web": {
         "app",
         "archive",
+        "compare",
         "core",
         "db",
         "duplicates",
@@ -56,6 +57,7 @@ ALLOWED: dict[str, set[str]] = {
     # Python objects, whatever the interface (web pages today, a window next).
     "app": {
         "archive",
+        "compare",
         "core",
         "db",
         "duplicates",
@@ -71,6 +73,8 @@ ALLOWED: dict[str, set[str]] = {
         "similar",
     },
     "archive": {"core", "duplicates", "roots", "scanner"},
+    # compare: two analyses side by side, from the index alone (D-079).
+    "compare": set(),
     # db -> core: a node shows the size of core.sizes (D-047).
     "db": {"core", "scanner"},
     # projects: software is recognised by its content, as on the projects page (D-068).

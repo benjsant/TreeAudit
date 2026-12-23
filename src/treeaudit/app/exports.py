@@ -21,12 +21,15 @@ from typing import Any
 
 from treeaudit import __version__
 from treeaudit.app.analyses import get_scan, root_display
+from treeaudit.app.compare import pair_of
 from treeaudit.app.errors import InvalidRequestError, NotFoundError
+from treeaudit.compare import diff
 from treeaudit.core.config import AppConfig
 from treeaudit.db import dupes as dupes_db
 from treeaudit.db import nodes as nodes_db
 from treeaudit.db import scans as scans_db
 from treeaudit.db.connection import connect
+from treeaudit.db.scans import display
 from treeaudit.duplicates.groups import GroupReport, load_groups
 from treeaudit.filters.search import Sort, search
 from treeaudit.filters.spec import FilterError, FilterSpec, compile_filter, describe
@@ -137,6 +140,31 @@ def entries_csv(conn: sqlite3.Connection, data_dir: str, scan_id: int) -> Export
 
     header = ["path", "kind", "extension", "size", "allocated_size", "mtime_ns"]
     return _csv(f"treeaudit-scan{scan_id}-entries.csv", header, rows())
+
+
+def compare_csv(conn: sqlite3.Connection, data_dir: str, a_id: int, b_id: int) -> Export:
+    """Every compared path of two analyses (D-079), below their starting
+    folders, with its status and what each analysis knows of it."""
+    pair = pair_of(conn, a_id, b_id)
+
+    def rows() -> Iterator[Sequence[Any]]:
+        stream = connect(data_dir)
+        try:
+            for found in diff.all_files(stream, pair):
+                a, b = found.a, found.b
+                yield (
+                    display(found.rel_path)[0],
+                    found.status.value,
+                    None if a is None else a.size,
+                    None if a is None else a.mtime_ns,
+                    None if b is None else b.size,
+                    None if b is None else b.mtime_ns,
+                )
+        finally:
+            stream.close()
+
+    header = ["path", "status", "size_a", "mtime_ns_a", "size_b", "mtime_ns_b"]
+    return _csv(f"treeaudit-compare{a_id}-{b_id}.csv", header, rows())
 
 
 def _findings(conn: sqlite3.Connection, scan_id: int, min_confidence: int) -> list[Finding]:

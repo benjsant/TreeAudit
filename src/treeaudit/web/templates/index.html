@@ -15,6 +15,7 @@
 {% if analyses %}
 <section aria-labelledby="mine">
   <h2 id="mine">Mes analyses</h2>
+  {% if analyses | length >= 2 %}<div class="actions"><a class="button" href="/compare">⚖️ Comparer deux analyses</a> <span class="muted small">un dossier et sa sauvegarde, par exemple</span></div>{% endif %}
   <ul class="cards">
   {% for item in analyses %}{% set scan = item.scan %}
     <li class="analysis">
