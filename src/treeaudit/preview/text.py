@@ -100,7 +100,9 @@ def decode(raw: bytes, *, complete: bool) -> tuple[str, str]:
     """Text and encoding of the bytes read; ``complete`` is False when they
     stop before the end of the file (a character may be cut there)."""
     if b"\x00" in raw:
-        raise PreviewError("fichier binaire : pas de texte à montrer")
+        raise PreviewError(
+            "c'est un fichier binaire (programme, image, base de données…), pas du texte"
+        )
     body = raw.removeprefix(codecs.BOM_UTF8)
     try:
         text = codecs.getincrementaldecoder("utf-8")().decode(body, final=complete)

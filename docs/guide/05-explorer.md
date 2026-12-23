@@ -53,7 +53,7 @@ La fiche d'un fichier texte (notes, `.txt`, `.md`, `.log`, `.csv`, `.json`, code
 
 - **64 Kio au plus**, même pour un fichier de plusieurs Go : la page dit si la suite n'est pas montrée.
 - Le fichier n'est lu **que quand tu cliques**, sur le disque, tel que l'analyse l'a vu. S'il a été modifié ou déplacé depuis, il n'est pas montré.
-- Un fichier **binaire** (programme, base de données…) est refusé : « fichier binaire : pas de texte à montrer ».
+- Un fichier **binaire** (programme, base de données…) est refusé : « c'est un fichier binaire (programme, image, base de données…), pas du texte ».
 - Encodage : UTF-8, sinon Windows-1252 pour les vieux fichiers. Dans ce cas, la page le signale : des lettres accentuées peuvent être fausses.
 - Le texte est montré **tel quel, sans rien interpréter** : une balise HTML reste du texte. Les caractères invisibles ou piégés (séquences de terminal, inversion du sens d'écriture) sont écrits en clair, par exemple `\x1b` ou `\u202e`.
 - Pour un fichier dont le nom est souvent celui d'un **secret** (`.env`, `id_rsa`, `*.pem`, `*.key`, `.netrc`…), TreeAudit demande d'abord : « Ce fichier contient peut-être un mot de passe ou une clé ». Il ne reconnaît pas un `mdp.txt` : sois prudent avec ce que tu ouvres si quelqu'un voit ton écran.

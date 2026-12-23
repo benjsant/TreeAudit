@@ -67,6 +67,7 @@ button:disabled { opacity: .55; cursor: default; }
 .notice.warn, .warn-text { color: var(--warn); }
 .notice.error, .error-text, .danger { color: var(--bad); }
 .notice > p { margin: 0; }
+.notice > .actions { margin-bottom: 0; }
 .notice .unread { margin-top: .5rem; }
 .notice .unread ul { color: var(--fg); }
 

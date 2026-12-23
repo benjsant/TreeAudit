@@ -10,8 +10,10 @@
 <section class="notice warn" role="alert">
   <p><strong>Ce fichier contient peut-être un mot de passe ou une clé.</strong> Son nom est souvent celui d'un fichier secret.</p>
   <p>Son texte s'afficherait en clair : vérifie que personne ne voit ton écran et que tu ne le partages pas. Rien n'est gardé ni envoyé, mais les extensions de ton navigateur qui lisent toutes les pages pourraient le lire.</p>
-  <p><a class="button small" href="/scans/{{ scan.id }}/entries/{{ entry.entry_id }}/text?confirme=1">Afficher quand même</a>
-     <a class="button small" href="/scans/{{ scan.id }}/entries/{{ entry.entry_id }}">Ne pas l'afficher</a></p>
+  <div class="actions">
+    <a class="button small" href="/scans/{{ scan.id }}/entries/{{ entry.entry_id }}/text?confirme=1">Afficher quand même</a>
+    <a class="button small" href="/scans/{{ scan.id }}/entries/{{ entry.entry_id }}">Ne pas l'afficher</a>
+  </div>
 </section>
 {% elif refusal %}
 <p class="notice error" role="alert">Texte impossible à montrer : {{ refusal }}.</p>
