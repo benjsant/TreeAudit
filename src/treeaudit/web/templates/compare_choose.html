@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Comparer deux analyses{% endblock %}
+{% block content %}
+<p class="back"><a href="/">← Accueil</a></p>
+<h1>⚖️ Comparer deux analyses</h1>
+<p class="lead">Par exemple un dossier et sa sauvegarde : TreeAudit montre les fichiers qui manquent d'un côté ou qui diffèrent. Il compare les noms, tailles et dates enregistrés par les deux analyses ; il ne relit aucun fichier.</p>
+{% if error %}<p class="notice warn" role="alert">{{ error }}</p>{% endif %}
+{% if choices | length < 2 %}
+<p class="notice info">Il faut au moins deux analyses terminées pour comparer.{% if choices %} Analyse le deuxième dossier (la sauvegarde, par exemple), puis reviens ici.{% endif %}</p>
+{% else %}
+<form method="get" action="/compare" class="compare-choice">
+  <div>
+    <label>Analyse A, la référence (le dossier d'origine)
+      <select name="a" required>
+        {% for c in choices %}<option value="{{ c.scan_id }}" {% if c.scan_id == a %}selected{% endif %}>{{ c.where }} · {{ c.started_at | date }} · {{ c.files | number }} fichiers{% if c.status != "complete" %} ({{ c.status | status }}){% endif %}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Analyse B, comparée à A (la sauvegarde)
+      <select name="b" required>
+        {% for c in choices %}<option value="{{ c.scan_id }}" {% if c.scan_id == b %}selected{% endif %}>{{ c.where }} · {{ c.started_at | date }} · {{ c.files | number }} fichiers{% if c.status != "complete" %} ({{ c.status | status }}){% endif %}</option>{% endfor %}
+      </select>
+    </label>
+  </div>
+  <p><button type="submit" class="button primary">Comparer</button></p>
+</form>
+<p class="muted small">Les fichiers sont associés par leur chemin à partir de chaque dossier analysé : « 2024/vacances.jpg » dans A avec « 2024/vacances.jpg » dans B, même si les deux dossiers ne portent pas le même nom.</p>
+{% endif %}
+{% endblock %}

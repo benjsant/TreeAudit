@@ -356,7 +356,7 @@ def list_exclusions(conn: sqlite3.Connection, scan_id: int, limit: int = 50) -> 
 
 def forget_scan(conn: sqlite3.Connection, scan_id: int) -> bool:
     """Erase what TreeAudit recorded for one analysis: its index, its duplicate
-    analyses and its cached summaries. Never the analysed files (D-043).
+    analyses, its cached summaries and comparisons. Never the analysed files (D-043).
 
     The rows below the scan go with it (foreign keys, ON DELETE CASCADE).
     Returns False if there was no such analysis.
@@ -373,6 +373,10 @@ def forget_scan(conn: sqlite3.Connection, scan_id: int) -> bool:
             conn.execute(
                 "DELETE FROM summary_cache WHERE key LIKE ? ESCAPE '\\'", (f"dupes:{run}:%",)
             )
+        # Comparisons (D-079) name two analyses: "compare:<a>:<b>:<version>".
+        # A forgotten analysis's number can be given to a new one.
+        for pattern in (f"compare:{scan_id}:%", f"compare:%:{scan_id}:%"):
+            conn.execute("DELETE FROM summary_cache WHERE key LIKE ? ESCAPE '\\'", (pattern,))
         deleted = conn.execute("DELETE FROM scan WHERE id = ?", (scan_id,)).rowcount
     except BaseException:
         conn.execute("ROLLBACK")

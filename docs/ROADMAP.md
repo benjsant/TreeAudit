@@ -204,7 +204,7 @@ Aucun parcours de fichiers dans cette phase.
 - [x] Tester arbres renommés, sous-ensembles et fichiers manquants (aussi modifiés, déplacés, liens physiques, petits fichiers, familles).
 - [x] Distinguer faits et heuristiques dans l'affichage : suppositions à part, jamais comptées.
 - [x] Photos ressemblantes (D-069) : le navigateur décode, TreeAudit calcule empreinte et vignette ; deux tests (empreinte, corrélation), copies identiques séparées des autres versions. Essayé sur 2 999 images réelles.
-- [ ] Plus tard : comparer deux analyses (deux disques analysés séparément).
+- [x] Comparer deux analyses, deux disques analysés séparément (D-079, 2026-12-23) : ce qui manque d'un côté ou diffère, par dossier, depuis l'index seul.
 
 ## Phase 8 — Validation Linux
 - [ ] Tests complets sous Linux Mint et Fedora/Nobara. Nobara 44 (noyau 7.3) fait le 2026-11-09 : suite complète en Docker ; AppImage en natif (analyse, doublons, serveur sur 127.0.0.1 seulement, liens non suivis, sonde du bac à sable 34/34 sur l'hôte), refait le 2026-11-25 (37 essais, io_uring compris, tous conformes). Linux Mint 22.3 en machine virtuelle (noyau 7.0, Landlock ABI 8), 2026-11-23 : AppImage lancée par double-clic, sonde du bac à sable, analyses et doublons conformes à la fiche. Refait le 2026-12-17 avec les AppImage rc.3 (celle de GitHub, vérifiée par son empreinte) et rc.4 : index d'une version précédente mis à jour sans perte, analyse, doublons, archive vérifiée, dates de prise de vue, tour des pages dans Chromium et Firefox, « Quitter » sans processus restant ; disque USB virtuel débranché à chaud (D-074). Reste sur Mint : le mode Docker (la vraie clé a été essayée sur Nobara, 2026-12-22).
@@ -215,17 +215,18 @@ Aucun parcours de fichiers dans cette phase.
 - [x] Aucune anomalie critique connue avant de déclarer la V1 terminée. **V1 candidate le 2026-11-10** (D-061), **seconde candidate `1.0.0-rc.2` le 2026-11-25** (photos ressemblantes, catégories de Ranger, corrections de deux audits), **troisième `1.0.0-rc.3` le 2026-11-28** (dates de prise de vue des photos et vidéos, Graphismes, bibliothèques recopiées ; D-071 à D-073), **quatrième `1.0.0-rc.4` le 2026-12-17** (disque débranché pendant une lecture : arrêt net, D-074 ; essai sur Linux Mint 22.3 ; restée en brouillon), **cinquième `1.0.0-rc.5` le 2026-12-21** (la rc.4 et le bouton « Voir le résultat »), **sixième `1.0.0-rc.6` le 2026-12-22** (clé btrfs retirée : arrêt net, D-074 ; essais avec une vraie clé). Puis relecture complète de l'architecture (couche `app/`, D-075) et abandon de l'application de bureau (D-076) ; **1.0.0 publiée le 2026-12-22** depuis `main` (fichier public vérifié par son empreinte), sans changement visible depuis la rc.6 : **V1 terminée** ; **1.1.0 publiée le 2026-12-23** (fichier public vérifié par son empreinte) (visionneuse de texte D-078, accès réservé au compte qui a lancé TreeAudit D-077 ; essais dans des VM Linux Mint 22.3 et Mint 27 avec un vrai second compte) : aucune anomalie critique connue. Essai restant, facultatif : le mode Docker sur Mint. Déjà faits : session Wayland de Cinnamon dans Linux Mint 27 (2026-12-23 : le double-clic ouvre Firefox sur TreeAudit, la notification d'erreur s'affiche, le contrôle du compte accepte Firefox), navigateur au clavier (2026-12-21), branchement après le démarrage en Docker et vraie clé retirée en btrfs et NTFS (2026-12-22), Linux Mint (AppImage), clés NTFS, exFAT et btrfs, disque arraché.
 
 ## Phase 9 — IA locale (optionnelle)
-**Abandonnée** (D-052, 2026-11-02) : mesurée, l'IA locale n'apportait rien que les règles ne fassent mieux, et une IA en ligne enverrait les noms de fichiers à l'extérieur. Lignes gardées pour l'historique ; le code est sur la branche `legacy-expert-mode`.
+**Abandonnée** (D-052, 2026-11-02) : mesurée, l'IA locale n'apportait rien que les règles ne fassent mieux, et une IA en ligne enverrait les noms de fichiers à l'extérieur. Lignes gardées pour l'historique, barrées : elles ne seront pas faites. Le code est sur la branche `legacy-expert-mode`.
 
-- [ ] Cas visés : trancher les détections ambiguës (bibliothèque recopiée ou modifiée, dossier `bin` incertain…) et expliquer les résultats.
-- [ ] Comparer runtimes et modèles par benchmark ; documenter taille, RAM et performances.
-- [ ] N'envoyer que les métadonnées nécessaires.
-- [ ] Le modèle propose, il n'exécute jamais rien (CLAUDE.md, règle 8).
-- [ ] Tester les réponses erronées.
-- [ ] Vérifier que le produit fonctionne sans IA.
+- ~~Cas visés : trancher les détections ambiguës (bibliothèque recopiée ou modifiée, dossier `bin` incertain…) et expliquer les résultats.~~
+- ~~Comparer runtimes et modèles par benchmark ; documenter taille, RAM et performances.~~
+- ~~N'envoyer que les métadonnées nécessaires.~~
+- ~~Le modèle propose, il n'exécute jamais rien (CLAUDE.md, règle 8).~~
+- ~~Tester les réponses erronées.~~
+- ~~Vérifier que le produit fonctionne sans IA.~~
 
 ## Après la V1
 - [x] Visionneuse texte en lecture seule, avec taille limitée (D-078, 2026-12-22) : début du fichier (64 Kio), binaire refusé, avertissement pour les noms de secrets ; d'abord, le serveur ne répond plus qu'au compte qui l'a lancé (D-077).
+- [x] Comparer deux analyses (D-079, 2026-12-23), voir la phase 7.
 - Suggestions d'archivage ou de compression.
 - Propositions de rangement à examiner (sans exécution).
 - Éventuelle quarantaine réversible, après spécification et revue de sécurité séparées.

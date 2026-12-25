@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}Comparaison · {{ a.title }} et {{ b.title }}{% endblock %}
+{% block content %}
+{% set pair = "a=" ~ a.scan.id ~ "&b=" ~ b.scan.id %}
+{% set holder = b if status.value == "only_b" else a %}
+<p class="back"><a href="/compare?a={{ a.scan.id }}">← Choisir d'autres analyses</a></p>
+<h1>⚖️ Comparaison</h1>
+<div class="tiles">
+  {% for name, side in [("A", a), ("B", b)] %}
+  <div class="tile">
+    <strong>{{ name }} · 📁 {{ side.title }}</strong>
+    <span class="muted small path">{{ side.where }}</span>
+    <span class="muted small">analysé le {{ side.scan.started_at | date }} · {{ side.scan.files | number }} fichiers</span>
+  </div>
+  {% endfor %}
+</div>
+<div class="actions"><a class="button small" href="/compare?a={{ b.scan.id }}&amp;b={{ a.scan.id }}">⇄ Inverser A et B</a> <a class="button small" href="/export/compare.csv?{{ pair }}">⬇️ Tout exporter (CSV)</a></div>
+{% for name, side in [("A", a), ("B", b)] %}{% if side.gaps %}
+<p class="notice warn" role="alert">Comparaison partielle : l'analyse {{ name }} n'a pas tout vu ({{ side.gaps | join(", ") }}). Des fichiers peuvent apparaître à tort comme absents d'un côté.</p>
+{% endif %}{% endfor %}
+
+<h2>Bilan</h2>
+<table class="compare-totals">
+{% for s in statuses %}{% set t = totals[s] %}
+  <tr{% if s == status %} class="current"{% endif %}>
+    <td><a href="/compare?{{ pair }}&amp;voir={{ s.value }}"{% if s == status %} aria-current="true"{% endif %}>{{ labels[s] }}</a><br><span class="muted small">{{ hints[s] }}</span></td>
+    <td class="num">{{ t.files | number }} fichier{{ "s" if t.files > 1 else "" }}</td>
+    <td class="num">{{ t.size | size }}</td>
+  </tr>
+{% endfor %}
+</table>
+<p class="muted small">Seuls les fichiers sont comparés, par leur chemin à partir de chaque dossier analysé. Un fichier déplacé qui a gardé son nom, sa taille et sa date est compté parmi les « probablement déplacés » ; renommé, il apparaît deux fois : seulement dans A, et seulement dans B. Des dates à moins de 2 secondes près comptent comme égales (clés USB et disques FAT les arrondissent).</p>
+
+<h2>{{ labels[status] }}</h2>
+{% if folder %}
+<p class="back"><a href="/compare?{{ pair }}&amp;voir={{ status.value }}">← Tous les dossiers</a></p>
+<h3 class="path">📁 {{ holder.title }}{% if folder.path %}/{{ folder.path }}{% endif %}</h3>
+<p class="muted">{{ folder.count | number }} fichier{{ "s" if folder.count > 1 else "" }} dans ce dossier.</p>
+<table>
+  <tr><th scope="col">Fichier</th><th scope="col" class="num">Dans A</th><th scope="col" class="num">Dans B</th></tr>
+  {% for f in folder.files %}{% set held = f.b if status.value == "only_b" else f.a %}
+  <tr>
+    <td class="path"><a href="/scans/{{ holder.scan.id }}/entries/{{ held.entry_id }}">📄 {{ f.name }}</a>{% if f.moved_to is not none %}<br><span class="muted small">dans B : <a href="/scans/{{ b.scan.id }}/entries/{{ f.b.entry_id }}">{{ b.title }}/{{ f.moved_to }}</a></span>{% endif %}</td>
+    {% for seen in [f.a, f.b] %}
+    <td class="num">{% if seen %}{{ seen.size | size }}<br><span class="muted small">{{ seen.mtime_ns | datetime }}</span>{% else %}<span class="muted">absent</span>{% endif %}</td>
+    {% endfor %}
+  </tr>
+  {% endfor %}
+</table>
+{% if folder.pages > 1 %}
+<nav class="pager" aria-label="Pages">
+  {% if folder.page > 1 %}<a class="button small" href="/compare?{{ pair }}&amp;voir={{ status.value }}&amp;dossier={{ folder.folder_id }}&amp;page={{ folder.page - 1 }}">← Précédente</a>{% endif %}
+  <span class="muted">Page {{ folder.page }} sur {{ folder.pages }}</span>
+  {% if folder.page < folder.pages %}<a class="button small" href="/compare?{{ pair }}&amp;voir={{ status.value }}&amp;dossier={{ folder.folder_id }}&amp;page={{ folder.page + 1 }}">Suivante →</a>{% endif %}
+</nav>
+{% endif %}
+{% elif folders %}
+<p class="muted">{{ folder_count | number }} dossier{{ "s" if folder_count > 1 else "" }} de {{ "B" if status.value == "only_b" else "A" }}, les plus lourds d'abord.</p>
+<table>
+  {% for line in folders %}
+  <tr>
+    <td class="path"><a href="/compare?{{ pair }}&amp;voir={{ status.value }}&amp;dossier={{ line.folder_id }}">📁 {{ holder.title }}{% if line.path %}/{{ line.path }}{% endif %}</a></td>
+    <td class="num">{{ line.files | number }} fichier{{ "s" if line.files > 1 else "" }}</td>
+    <td class="num">{{ line.size | size }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% if pages > 1 %}
+<nav class="pager" aria-label="Pages">
+  {% if page > 1 %}<a class="button small" href="/compare?{{ pair }}&amp;voir={{ status.value }}&amp;page={{ page - 1 }}">← Précédente</a>{% endif %}
+  <span class="muted">Page {{ page }} sur {{ pages }}</span>
+  {% if page < pages %}<a class="button small" href="/compare?{{ pair }}&amp;voir={{ status.value }}&amp;page={{ page + 1 }}">Suivante →</a>{% endif %}
+</nav>
+{% endif %}
+{% else %}
+<p class="muted">Aucun fichier dans cette catégorie.</p>
+{% endif %}
+{% endblock %}

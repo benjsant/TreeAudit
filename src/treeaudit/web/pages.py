@@ -25,10 +25,11 @@ from fastapi.responses import HTMLResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from treeaudit import __version__
-from treeaudit.app import explorer, formats, organize, previews, views
+from treeaudit.app import compare, explorer, formats, organize, previews, views
 from treeaudit.app.analyses import analysis_title, path_prefix, root_display
 from treeaudit.app.session import browse_root
 from treeaudit.archive.listing import list_archives
+from treeaudit.compare.diff import Status
 from treeaudit.core.config import ROOT_ID_PATTERN
 from treeaudit.core.sizes import is_sparse
 from treeaudit.db import dupes as dupes_db
@@ -211,6 +212,48 @@ def job_page(request: Request, jobs: Jobs) -> Response:
     """The running or last job; its progress is then polled by the page's script."""
     job = jobs.current
     return render(request, "job.html", job=None if job is None else job_json(job))
+
+
+@router.get("/compare")
+def compare_page(
+    request: Request,
+    conn: Db,
+    config: Config,
+    a: Annotated[int | None, Query(ge=1)] = None,
+    b: Annotated[int | None, Query(ge=1)] = None,
+    voir: Status | None = None,
+    dossier: Annotated[int | None, Query(ge=1)] = None,
+    page: Annotated[int, Query(ge=1, le=1_000_000)] = 1,
+) -> Response:
+    """Two analyses side by side (D-079): first the choice of both, then what
+    one has that the other has not, folder by folder."""
+    if a is None or b is None or a == b:
+        choices = compare.choices(config, conn)
+        ids = [c.scan_id for c in choices]
+        chosen_a = a if a in ids else (ids[0] if ids else None)
+        chosen_b = (
+            b if b in ids and b != chosen_a else next((i for i in ids if i != chosen_a), None)
+        )
+        same = a is not None and a == b
+        return render(
+            request,
+            "compare_choose.html",
+            422 if same else 200,
+            choices=choices,
+            a=chosen_a,
+            b=chosen_b,
+            error="Choisis deux analyses différentes." if same else None,
+        )
+    with answered():
+        view = compare.comparison(config, conn, a, b, status=voir, folder_id=dossier, page=page)
+    return render(
+        request,
+        "compare.html",
+        **fields_of(view),
+        statuses=list(Status),
+        labels=compare.LABELS,
+        hints=compare.HINTS,
+    )
 
 
 @router.get("/scans/{scan_id}")

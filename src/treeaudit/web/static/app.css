@@ -160,6 +160,11 @@ dl.stats dd { margin: 0; }
 table { width: 100%; border-collapse: collapse; }
 td { padding: .3rem .4rem; border-bottom: 1px solid var(--line); }
 .num { text-align: right; white-space: nowrap; }
+th { text-align: left; padding: .3rem .4rem; border-bottom: 2px solid var(--line); }
+th.num { text-align: right; }
+.compare-totals tr.current td { background: var(--accent-soft); }
+.compare-choice label { display: block; margin: .8rem 0; }
+.compare-choice select { display: block; width: 100%; margin-top: .3rem; }
 .actions { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin: .8rem 0; }
 
 /* explorer and basket (D-036) */

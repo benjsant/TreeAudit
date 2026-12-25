@@ -21,6 +21,7 @@ Ce guide suit l'ordre dans lequel on découvre l'application. Chaque chapitre se
 | [11. Dépannage](11-depannage.md) | les problèmes courants et leurs solutions |
 | [12. Dossiers presque identiques](12-dossiers-presque-identiques.md) | retrouver les copies de dossiers et voir ce qui diffère |
 | [13. Photos ressemblantes](13-photos-ressemblantes.md) | retrouver la même photo en plusieurs versions, ou les photos d'une rafale |
+| [14. Comparer deux analyses](14-comparer.md) | voir ce qui manque dans une sauvegarde, ou ce qui diffère entre deux disques |
 
 ## Les trois règles à retenir
 
